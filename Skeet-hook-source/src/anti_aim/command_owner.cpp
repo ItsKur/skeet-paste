@@ -297,6 +297,9 @@ struct BehaviourRuntime {
     bool defensive = false, lag_peek = false, flip = false, pass = true;
     std::int32_t lifetime = 0;
     std::int32_t ventured = 1;
+    // On-hit trigger: local health seen last command and when it last dropped.
+    std::int32_t last_health = 0;
+    float hit_time = -100.0f;
     // On-use state.
     bool use_overridden = false, use_defuse = false;
     std::int32_t use_next = 0;
@@ -381,6 +384,10 @@ void track_behaviour(CommandOwner& owner, void* player, const BuilderExtras& ext
     const auto tick_base = field<std::int32_t>(player, owner.offsets.tick_base_3d10b94c);
     const auto difference = tick_base - r.tick_base_max;
     r.defensive = difference < -3;
+    const auto health = field<std::int32_t>(player, owner.defensive.health);
+    if (health > 0 && r.last_health > health)
+        r.hit_time = *owner.globals.current_time;
+    r.last_health = health;
     if (std::abs(difference) > 64)
         r.tick_base_max = 0;
     r.tick_base_max = (std::max)(tick_base, r.tick_base_max);
@@ -519,6 +526,30 @@ bool lc_breaker_requested(const CommandOwner& owner, const client::CommandFrame&
     const bool crouching = (command.movement.buttons & 4u) != 0;
     return ((mask & 2u) && jumping) || ((mask & 4u) && crouching && grounded);
 }
+// Global defensive trigger mask (none selected = always): 1 on peek, 2 on reload,
+// 4 on hit, 8 if lower, 16 if higher, 32 hideshots. Any selected trigger passes.
+bool defensive_triggers_met(const CommandOwner& owner, void* player,
+                            const client::Command& command, int exploit) {
+    const auto mask = std::uint32_t(owner.extra.defensive_triggers.value);
+    if (!mask)
+        return true;
+    const bool has_target = owner.globals.target.handle != -1;
+    if ((mask & 1u) && has_target) {
+        const auto velocity = field<MovementVector>(player, owner.offsets.velocity_36375c23);
+        if (std::hypot(velocity.x, velocity.y) > 5.0f)
+            return true;
+    }
+    if ((mask & 2u) && (command.movement.buttons & 0x2000u))
+        return true;
+    if ((mask & 4u) && *owner.globals.current_time - behaviour.hit_time < 0.5f)
+        return true;
+    if ((mask & 24u) && has_target) {
+        const float dz = entity_origin(player).z - owner.globals.target.position[2];
+        if (((mask & 8u) && dz < -18.0f) || ((mask & 16u) && dz > 18.0f))
+            return true;
+    }
+    return (mask & 32u) && exploit == 1;
+}
 bool defensive_snap_allowed(const CommandOwner& owner, int exploit, bool backstab) {
     const auto& extra = owner.extra;
     const auto& r = behaviour;
@@ -581,6 +612,7 @@ void defensive_snap_angles(const CommandOwner& owner, const DefensiveSnapConfig&
     result.yaw = true;
     result.yaw_value = normalize_movement_angle(base + 180.0f + yaw);
     result.skip_modifier = true;
+    result.over_edge = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -761,7 +793,8 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
 
     if (config.yaw_base.value == 1 || config.freestanding.value ||
         config.freestanding_body_yaw.value || extra.safe_head.value || extra.anti_backstab.value ||
-        (extra.defensive_snap.value && extra.defensive_ping_safe.value))
+        (extra.defensive_snap.value &&
+         (extra.defensive_ping_safe.value || (extra.defensive_triggers.value & 25))))
         owner.phase4.target_refresh.refresh(owner.globals.target, player, command,
                                             frame.previous_command.movement.buttons,
                                             field<float>(&frame, 0x11C));
@@ -799,9 +832,10 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
         !manual && !using_anti_aim && !backstab && exploit >= 0 && extra.defensive_snap.value &&
         (exploit != 1 || extra.defensive_on_shot.value) &&
         hotkey_active(extra.defensive_snap_key.value.binding, owner.globals.input) &&
-        resolve_defensive_snap(extra, condition).enabled;
+        resolve_defensive_snap(extra, condition).enabled &&
+        defensive_triggers_met(owner, player, command, exploit);
     if (!manual && !using_anti_aim) {
-        if (defensive_snap_allowed(owner, exploit, backstab)) {
+        if (snap_armed && defensive_snap_allowed(owner, exploit, backstab)) {
             const auto snap = resolve_defensive_snap(extra, condition);
             if (snap.enabled) {
                 snapping = true;

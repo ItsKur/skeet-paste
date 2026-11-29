@@ -135,7 +135,7 @@ bool angle_stage(const GlobalConfig& global, const Config& config,
                 {globals.target_handle, free_context.target[0], free_context.target[1]},
                 globals.entities);
     }
-    if (!edge && override && override->yaw)
+    if (override && override->yaw && (!edge || override->over_edge))
         command.angles[1] = override->yaw_value;
     if (frame.gates.choked_15c == 0)
         send_packet = 0;

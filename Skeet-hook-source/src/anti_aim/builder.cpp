@@ -14,7 +14,15 @@ BuilderConfig resolve_builder_config(const GlobalConfig& global, const Config& c
                                      std::size_t condition) noexcept {
     BuilderConfig result{global, config, std::clamp(settings.jitter_ways.value, 2, 8),
                          resolve_builder_extras(settings, builder_slot(settings, condition))};
-    if (condition == 0 || condition > 7 || !settings.override_global.value[condition])
+    if (condition == 0 || condition > 7)
+        return result;
+    // Edge yaw and freestanding stay global; the per-state flags only disable them,
+    // independent of Override global.
+    if (settings.builder_flags[0].value[condition] != 0)
+        result.config.edge_yaw.value = 0;
+    if (settings.builder_flags[1].value[condition] != 0)
+        result.config.freestanding.value = 0;
+    if (!settings.override_global.value[condition])
         return result;
     result.jitter_ways = std::clamp(settings.builder_values[8].value[condition], 2, 8);
     auto& g = result.global;
@@ -30,8 +38,6 @@ BuilderConfig resolve_builder_config(const GlobalConfig& global, const Config& c
     c.yaw_jitter_offset.value = number(5, -180, 180);
     g.body_yaw.value = number(6, 0, 3);
     c.roll.value = number(7, -45, 45);
-    c.edge_yaw.value = settings.builder_flags[0].value[condition] != 0;
-    c.freestanding.value = settings.builder_flags[1].value[condition] != 0;
     c.freestanding_body_yaw.value = settings.builder_flags[2].value[condition] != 0;
     for (std::size_t i = 0; i < c.yaw_offsets.value.size(); ++i)
         c.yaw_offsets.value[i] = std::clamp(settings.builder_yaw_offsets[i].value[condition], -180, 180);

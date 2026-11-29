@@ -42,6 +42,7 @@ private:
     Category category_;
     Checkbox* defensive_ping_safe_ = nullptr;
     Checkbox* defensive_on_shot_ = nullptr;
+    MultiSelect* defensive_triggers_ = nullptr;
     std::array<Widget*, 8> lby_widgets_{}; // LBY breaker rows shown while it is enabled
 };
 } // namespace skeet::ui

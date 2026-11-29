@@ -129,6 +129,20 @@ int main() {
     const auto clamped = resolve_builder_config(s.global, s.config, s.extra, 1);
     check(clamped.global.yaw.value == 5 && clamped.global.body_yaw.value == 0, "runtime clamps loaded modes");
 
+    // Edge yaw / freestanding are global; per-state flags only disable them.
+    {
+        Settings e;
+        e.config.edge_yaw.value = 1;
+        e.config.freestanding.value = 1;
+        auto on = resolve_builder_config(e.global, e.config, e.extra, 4);
+        check(on.config.edge_yaw.value && on.config.freestanding.value, "state inherits global edge/freestanding");
+        e.extra.builder_flags[0].value[4] = 1;
+        e.extra.builder_flags[1].value[4] = 1;
+        auto off = resolve_builder_config(e.global, e.config, e.extra, 4);
+        check(!off.config.edge_yaw.value && !off.config.freestanding.value, "state flag disables edge/freestanding without Override");
+        auto other = resolve_builder_config(e.global, e.config, e.extra, 2);
+        check(other.config.edge_yaw.value && other.config.freestanding.value, "other states keep global edge/freestanding");
+    }
     // Defensive snap: Global defaults Off; per-condition Default/Off/Custom.
     {
         Settings d;

@@ -39,6 +39,7 @@ struct AngleOverride {
     bool yaw = false;
     float yaw_value = 0.0f; // absolute command yaw
     bool skip_modifier = false, static_body = false;
+    bool over_edge = false; // yaw override still wins while edge yaw is solving
     bool pitch = false;
     float pitch_value = 0.0f;
     bool body = false;

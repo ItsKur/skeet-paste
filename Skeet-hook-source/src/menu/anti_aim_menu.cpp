@@ -28,6 +28,7 @@ constexpr Requirement settings_required[] = {
     {0x9A020050u, ConfigType::integer_array}, {0x9A020051u, ConfigType::integer_array},
     {0x9A020052u, ConfigType::integer_array}, {0x9A020053u, ConfigType::integer_array},
     {0x9A020054u, ConfigType::integer_array}, {0x9A020055u, ConfigType::integer_array},
+    {0x9A020020u, ConfigType::integer_array}, {0x9A020021u, ConfigType::integer_array},
     {0x9A000013u, ConfigType::boolean}, {0x9A000014u, ConfigType::hotkey},
     {0x9A000015u, ConfigType::boolean},
     {0x9A020080u, ConfigType::integer_array}, {0x9A020081u, ConfigType::integer_array},
@@ -137,9 +138,13 @@ AntiAimMenu::AntiAimMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
     labeled(0x9A0200A4u, u"Irregularity", 0, 100, 0x25u);
     labeled(0x9A0200A5u, u"Delay tick", 1, 17, 0x74u);
     checkbox(0x8C526C4Fu, u"Edge yaw");
+    disable_edge_ = &add<Checkbox>(category_, 0x9A020020u, u"Disable edge yaw in state",
+                                   flag_cell(0x9A020020u), identities);
     add<HotkeyWidget>(category_, 0x9A000014u, value<HotkeyConfig>(settings, 0x9A000014u), true,
                       identities);
     checkbox(0x86C04DC4u, u"Freestanding");
+    disable_freestanding_ = &add<Checkbox>(category_, 0x9A020021u, u"Disable freestanding in state",
+                                           flag_cell(0x9A020021u), identities);
     add<HotkeyWidget>(category_, 0x697E8050u, value<HotkeyConfig>(settings, 0x697E8050u), true,
                       identities);
     add<Slider>(category_, 0xA1DFC38Du, u"Roll", -45, 45,
@@ -300,11 +305,18 @@ void AntiAimMenu::refresh_condition() {
         else static_cast<ComboBox*>(widget)->value = reinterpret_cast<std::uint32_t*>(setting);
         widget->config_loaded();
     }
-    constexpr std::uint32_t flags[] = {0x8C526C4Fu, 0x86C04DC4u, 0x2716923Fu};
-    for (std::uint32_t i = 0; i < std::size(flags); ++i) {
-        auto* widget = static_cast<Checkbox*>(find(flags[i]));
-        widget->value = condition ? &(*value<BooleanArrayConfig>(settings_, 0x9A020020u + i))[condition]
-                                  : value<BooleanConfig>(settings_, flags[i]);
+    // Edge yaw and freestanding are always Global; only body freestanding is per-state.
+    {
+        auto* widget = static_cast<Checkbox*>(find(0x2716923Fu));
+        widget->value = condition ? &(*value<BooleanArrayConfig>(settings_, 0x9A020022u))[condition]
+                                  : value<BooleanConfig>(settings_, 0x2716923Fu);
+        widget->config_loaded();
+    }
+    // Per-state deactivation toggles (hidden for Global).
+    for (std::uint32_t hash : {0x9A020020u, 0x9A020021u}) {
+        auto* widget = static_cast<Checkbox*>(find(hash));
+        widget->value = &(*value<BooleanArrayConfig>(settings_, hash))[condition];
+        widget->set_visible(condition != 0u);
         widget->config_loaded();
     }
     // Modifier/body extras: slot 0 is Global.

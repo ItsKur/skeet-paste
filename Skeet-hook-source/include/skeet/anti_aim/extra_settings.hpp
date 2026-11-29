@@ -40,6 +40,9 @@ struct AntiAimExtraSettings {
     IntegerConfig lc_breaker;           // 0x9A01000F bitmask multiselect
     BooleanConfig defensive_ping_safe;  // 0x9A010010
     BooleanConfig defensive_on_shot;    // 0x9A010011 allow with on shot anti-aim
+    // 0x9A010019 global trigger bitmask (none = always): 1 on peek, 2 on reload,
+    // 4 on hit, 8 if lower, 16 if higher, 32 hideshots.
+    IntegerConfig defensive_triggers;
 
     // --- "Other": LBY breaker (port of "LBY Breaker for GS") ---
     BooleanConfig lby_breaker;              // 0x9A010012

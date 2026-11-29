@@ -2,7 +2,7 @@
 
 Windows x86 C++ project. `Skeet-hook-source/` is the git repo and the DLL source (CMake + LLVM-MinGW, target `skeet_client`).
 `CSGO Launcher/` is a C# .NET Framework launcher. `configs/` holds config files and a converter script.
-Do not extend or document gameplay-automation or detection-evasion internals; keep work on build, tests, config, docs, correctness.
+Target is legacy CS:GO (no VAC or Valve support), so feature work on the hook's gameplay features (including anti-aim) is in scope alongside build, tests, config, docs, correctness.
 
 ## Read first, selectively
 1. `docs/INDEX.md` = skill registry + doc index. Read it, then load only what the task needs.

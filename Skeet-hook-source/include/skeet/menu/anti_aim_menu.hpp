@@ -43,6 +43,8 @@ private:
     Slider* jitter_ways_ = nullptr;
     Slider* body_offset_ = nullptr;
     Checkbox* freestanding_body_ = nullptr;
+    Checkbox* disable_edge_ = nullptr;
+    Checkbox* disable_freestanding_ = nullptr;
     Checkbox* manual_ways_ = nullptr;
     std::array<Slider*, 8> way_values_{};
     Checkbox* range_ = nullptr;

@@ -55,6 +55,7 @@ void initialize_anti_aim_extra_settings(ConfigRegistries& registries,
     initialize_integer_config(registry, settings.lc_breaker, 0x9A01000Fu, 0);
     initialize_boolean_config(registry, settings.defensive_ping_safe, 0x9A010010u);
     initialize_boolean_config(registry, settings.defensive_on_shot, 0x9A010011u);
+    initialize_integer_config(registry, settings.defensive_triggers, 0x9A010019u, 0);
     // Other: LBY breaker.
     initialize_boolean_config(registry, settings.lby_breaker, 0x9A010012u);
     initialize_hotkey_config(registries, settings.lby_breaker_key, 0x9A010013u, 0x1Bu,

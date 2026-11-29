@@ -15,7 +15,7 @@ AntiAimOtherMenu::AntiAimOtherMenu(Tab& tab, ConfigRegistries& settings,
         // Native AA extras.
         {0x9A01000Du, ConfigType::boolean}, {0x9A01000Eu, ConfigType::hotkey},
         {0x9A01000Fu, ConfigType::integer}, {0x9A010010u, ConfigType::boolean},
-        {0x9A010011u, ConfigType::boolean},
+        {0x9A010011u, ConfigType::boolean}, {0x9A010019u, ConfigType::integer},
         // LBY breaker.
         {0x9A010012u, ConfigType::boolean}, {0x9A010013u, ConfigType::hotkey},
         {0x9A010014u, ConfigType::hotkey},  {0x9A010015u, ConfigType::integer},
@@ -52,6 +52,15 @@ AntiAimOtherMenu::AntiAimOtherMenu(Tab& tab, ConfigRegistries& settings,
                                           value<BooleanConfig>(settings, 0x9A010010u), identities);
     defensive_on_shot_ = &add<Checkbox>(category_, 0x9A010011u, u"Allow with on shot anti-aim",
                                         value<BooleanConfig>(settings, 0x9A010011u), identities);
+    defensive_triggers_ = &add<MultiSelect>(category_, 0x9A010019u, u"Defensive triggers",
+                                            value<IntegerConfig>(settings, 0x9A010019u),
+                                            identities, false);
+    defensive_triggers_->add_option("On peek", 1);
+    defensive_triggers_->add_option("On reload", 2);
+    defensive_triggers_->add_option("On hit", 4);
+    defensive_triggers_->add_option("If lower", 8);
+    defensive_triggers_->add_option("If higher", 16);
+    defensive_triggers_->add_option("Hideshots", 32);
     defensive.callbacks.push_back({this, defensive_changed});
     defensive_changed(this, defensive);
     auto& lc = add<MultiSelect>(category_, 0x9A01000Fu, u"LC breaker",
@@ -91,6 +100,7 @@ void AntiAimOtherMenu::defensive_changed(void* context, Widget& source) {
     const bool on = checkbox.value && *checkbox.value != 0;
     self.defensive_ping_safe_->set_visible(on);
     self.defensive_on_shot_->set_visible(on);
+    self.defensive_triggers_->set_visible(on);
 }
 void AntiAimOtherMenu::lby_changed(void* context, Widget& source) {
     auto& self = *static_cast<AntiAimOtherMenu*>(context);
