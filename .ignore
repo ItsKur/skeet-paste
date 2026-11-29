@@ -1,0 +1,19 @@
+# Default search exclusions for ripgrep / Grep tool (not deletions). Override: rg --no-ignore
+Skeet-hook-source/build/
+Skeet-hook-source/third_party/
+CSGO Launcher/.loader-runtime/
+**/site-packages/
+**/__pycache__/
+**/CMakeFiles/
+**/*.pyc
+**/*.dll
+**/*.exe
+**/*.obj
+**/*.o
+**/*.a
+**/*.lib
+**/*.pdb
+**/*.bak
+**/*.log
+**/*.png
+project-architecture.txt

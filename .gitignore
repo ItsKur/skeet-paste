@@ -1,0 +1,30 @@
+﻿# Generated / third-party / runtime
+build/
+out/
+CSGO Launcher/.loader-runtime/
+__pycache__/
+*.pyc
+*.log
+*.dmp
+*.bak
+# Binaries and intermediates
+*.exe
+*.dll
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+# Personal / machine-specific
+.claude/settings.local.json
+.claude/projects/
+loader.ini
+configs/*.txt
+project-architecture.txt
+CMakeUserPresets.json
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
