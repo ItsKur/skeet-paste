@@ -8,6 +8,7 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 - Cause (confirmed then): `CSGO Launcher/loader.ini` `dll=` pointed at a stale `build\resolver-policy-make-x86` build.
 - Re-verified: `loader.ini` now points at `..\Skeet-hook-source\build\native-core-x86\bin\skeet_client.dll`.
 - Check first when "my change doesn't show"; game must be fully restarted to load a new DLL.
+- Verified 2026-11-30, ed6627e+wip. The launcher log recorded a null reference before the DLL load attempt. InjectionFlow.FindGame could dereference a missing MainModule during process startup. It now keeps polling while MainModule is unavailable. Launch failures log the exception stack. Rebuilt the launcher and passed all 27 fixture checks. Live startup retry pending.
 
 ### KB-002 — Injection fails: "Menu requires an existing configuration descriptor"
 - Component: config registration. Status: **Resolved** (2026-11-27, from memory); cause re-verified.
@@ -27,4 +28,67 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 
 ### KB-005 — Auto-memory points at a handoff file that does not exist
 - Component: documentation. Status: **Superseded/stale** 2026-11-29.
-- Memory notes `native-aa-progress`/`native-means-cpp` cite `handoff-native-antiaim\HANDOFF.md`; that directory is absent from the project tree. Treat those details as unrecoverable from disk; rely on source + git. Don't fabricate the lost handoff content.
+- Memory notes `native-aa-progress`/`native-means-cpp` cite `handoff-native-antiaim\HANDOFF.md`; that directory is absent from the project tree. The live handover file is now `docs/session/ACTIVE.md` (`docs/session/HANDOFF.md` was removed 2026-12-01, D-011). Treat those details as unrecoverable from disk; rely on source + git. Don't fabricate the lost handoff content.
+
+### KB-006 � Rage: no shot at charging/fakelag-peeking targets, body shots lost with unresolved head, defensive AA
+- Status per issue (2026-11-29): #1/#4 **patch implemented, behavior unverified in game**; #3 **likely cause source-confirmed, patch implemented, unverified in game**; #2 **unresolved** (one runtime branch open).
+- Test status: port tests 14/14 pass (`skeet_rage_record_hold_tests` is new). They cover pure policy only (allowances, lag-comp window, body fallback selection); NOT the engine-bound pipeline, so nothing about in-game firing is tested.
+
+**Source-confirmed**
+- `record_freshness_allowance` = last observed choke step+1 (floor 2). A target with no prior choke that suddenly stops sending gets 2 ticks. Past that: `extrapolated_tick` (rage/record_candidates.cpp) returned -1, `capture_extrapolated_record` fallback failed, `single_target.cpp` returned no ticks -> no candidate.
+- Held records are not caught by the `firing_readiness.cpp` forecast gate: it applies only to points flagged 0x30 (extrapolated 0x10 / alternative-modeled 0x20 via `prepare_target_record_policy`); an un-extrapolated held record carries neither. `near_tick` is Valve's lag-comp window test (`|correct-(tickcount-targettick)|>0.2`, source-sdk-2013 `player_lagcompensation.cpp` StartLagCompensation) and only gates the not-yet-ready-weapon branch, never a ready weapon.
+- Server: outside the window the client tick is replaced by `now-correct`, and BacktrackPlayer takes the first record with simtime <= target time, so a target whose newest record is older than that is shot at its newest record. Applicability to CS:GO is by SDK-2013 analogy; CS:GO's own server code was not available.
+- With the experimental "validate records" option ON, `record_time_valid` still rejects records outside the 0.2s window (held records included) by design; the patch does not relax it.
+- Body fallback: `select_rage_points` built the body alternate (candidate flag 8) only when `prefer_body`. A head primary failing the final hitchance (unresolved head) was then dropped together with the already-admitted body point (`select_target_for_shot` fallback needs flag 8).
+
+**Implemented**
+- `held_record_allowance` (budget-bounded) for un-extrapolated newest records; forecasts beyond one choke cycle hold the newest record (`lagcomp/extrapolated_record.cpp`); same allowance in `record_candidates.cpp` and `single_target.cpp`.
+- `select_target_points` always keeps the best chest/stomach point as fallback. It is tried only after the head fails the real final damage/hitchance evaluation.
+- Defensive: change-triggered `DEFENSIVE_TRACE` diagnostic in `track_behaviour` (SKEET_DIAGNOSTICS).
+
+**First-qualified-command refactor**
+- Verified in source and offline fixtures, 2026-12-01, ed6627e+wip. Acquisition keeps the bounded forecast and newest eligible held pose on the same command. Final selection tries body and record alternatives before moving down the ranked targets. Record validation remains configurable.
+- The configured damage threshold is shared by scan and commit. Refined points and buffered repairs are traced again. A queued shot keeps its original command and ID when its geometry is repaired.
+- The resolver waits for shot evidence and learns from a miss only when the observed ray supports a pose-dependent explanation. HOLD logs summarize consecutive commands with the same reason.
+- Unresolved in-game. The existing archive cannot establish qualifying ticks or provide the before/after scan-time and hit comparison.
+
+**Defensive AA (issue #4)**
+- Historical cause: the angle override required a tick-base drop greater than three or a local simulation-time rollback. An armed profile could stay idle or apply briefly. Phase 4 also returned when all regular angle modes were Off.
+- Verified in source, 2026-11-30, ed6627e+wip. tick_shift_owner_phase1 publishes the current mode for phase 4. command_owner_phase4 applies eligible defensive angles as soon as Double Tap and the selected triggers allow it. An empty mask passes. On peek follows active Quick peek assist, including its hotkey. Defensive angles can run with regular angles Off. Air-crouching Default inherits In-air before Global. Since 2026-12-01, an active defensive snap requests the tick-base shift (`0x80000`) itself and no longer needs an LC breaker condition. The LBY breaker pauses while Double Tap recharges. Saved config IDs are unchanged.
+- In-game verification pending for toggle transitions and airborne profiles. Feature request draft: Investigate defensive flick once a reference or precise expected behavior is available.
+
+**Airborne defensive AA and stale shot records**
+
+- Verified live, 2026-12-01, `ed6627e+wip`. Session `1812043338907006`, epoch 3, target 7. All 11 unconfirmed shots had nonzero recorded vertical velocity. Commands `195833` and `195849` reused simulation tick `111629` and identical origin at ages 20 and 36, both at 100% estimated hitchance. Replay with `python tools/resolver_report.py "<game dir>" --command 195849` from `Skeet-hook-source`.
+- Verified in source. `simulation_tick_span` clamps negative deltas to zero. `prepare_history_capture` requires a new tick above the ring head for insertion. `target_history_is_usable` can accept that ring before checking live simulation time. A rollback can therefore leave the previous pose eligible.
+- Implemented in `ed6627e+wip`. Detect backward airborne simulation ticks before time restoration, retire the old ring, and wait for an advancing raw-simulation update. Acquisition and final selection reject pre-boundary receives. The first recovery pose must pass record timing and geometry validation. Buffered commands referencing the old timeline lose their attack bit before send and their pending shot is retired.
+- `AIRBORNE_ROLLBACK`, `AIRBORNE_ROLLBACK_SHOT`, and `AIRBORNE_ROLLBACK_CANCEL` retain raw, selected, and committed timing in shot diagnostics. Verified offline. The DLL and four targeted regression suites built and passed. In-game rollback and recovery validation is pending.
+
+**Uphill rays crossing hitgroups**
+
+- Verified live, 2026-12-01, `ed6627e+wip`. Session `1783627423144004`, epoch 2, target 6. `RAGE_POINT_GROUP` sequences `171581`, `171589`, and `171597` show head rays entering chest first while chest was enabled. The retained head alternatives failed final hitchance on commands `51395` through `51398`. Shot `51400` fired uphill after selecting an alternate body point.
+- Source verified. `scan_candidate` discarded any first intersection whose group differed from the aim-point descriptor. It now tests the actual group against its regular or safe mask and uses the first hit for damage and hitbox identity. Refined points also check the actual mask. Verified offline with the uphill geometry fixture, record-hold, resolver observation, and diagnostic transport tests. The rebuilt DLL is at the configured launcher path. Live verification is pending.
+
+**Pistol hitgroup selection and On Shot Anti-Aim timing**
+
+- Verified live, 2026-12-01, `ed6627e+wip` (loaded build `e230184e`). Session `1783627423144004`, epoch 3. Five-SeveN command `74897` had primary ready, 109 estimated head damage at minimum 7, and 100% final hitchance at minimum 60%. On Shot Anti-Aim mode 2 suppressed readiness. The old capture lacks the minimum-damage override flag. Three nearby shots (`74875`, `74886`, `74898`) timed out without a matched impact.
+- Source verified. With the override active, a ready weapon can use ordinary command timing during the on-shot hold if the record is valid at that tick. Pistol scans without a body preference try both safe and regular heads before body. The automatic body countdown no longer applies to pistols. `RAGE_NOFIRE` records readiness and override state. The shot mirror records the committed hitgroup in `RAGE_SHOT_POINT`. Live validation is pending.
+
+**Unresolved hypotheses**
+- 2026-11-30, `ed6627e+wip`: source-confirmed missing regular fallback when a safe primary wins with prefer-safe OFF (safe points receive a priority bonus regardless of that preference). `select_target_points` now retains that fallback; forced-safe scans still contain no regular points. `skeet_rage_record_hold_tests` reproduced two failures before the patch and passes after; full core link check and DLL link pass. In-game validation pending. Existing logs contain a settled Scout rejection at minimum 7 (`seq=294086`, inaccuracy 0.003001, damage 22). `FINAL_HC_RAW` reports 11 hits/19 votes before rejection at 77%, despite the summary reporting zero. That encounter is not proven to be caused by the fallback bug; earlier high-inaccuracy samples are not its explanation.
+- Delay shot (`firing_readiness.cpp`): re-arms only with choke 0 and `last_delay_marker+1 != marker`; it cannot fire twice in a row, but repeats when the following tick's shot fails on its own. Not shown to be the blocker.
+- Peek-profile logging (`SKEET_RAGE_PROFILE`) records which gate held each tick (`no_point`/`final_reject`/`delay_or_retained`/`not_ready`); `RAGE_NOFIRE` (SKEET_DIAGNOSTICS) records record flags and branch state per no-fire command. Together they capture the unresolved rage decisions.
+
+### KB-007 - HvH.gg Essentials restrictions and manual probes
+- Status: **Source verified; server bypass unresolved**, 2026-11-30. External revision `e63b2a5e77606281e72f47c8c3c9faabec37b84e`; local `ed6627e+wip`.
+- Evidence: [plugin source](https://github.com/HvH-gg/CSGO-Essentials/blob/e63b2a5e77606281e72f47c8c3c9faabec37b84e/addons/sourcemod/scripting/hvhgg_csgo_essentials.sp), `OnPlayerRunCmd`/`OnPlayerRunCmdPost`: living-player roll forced zero; fake-duck restriction only clears bullrush; no explicit finite-angle check. No confirmed live-player bypass. SDK-2013 validation is comparative evidence only.
+- Selector: first in Miscellaneous, hash `0x9A020101`, defaults Off. Roll control, NaN pitch/yaw, standalone duck cycle. User reported original probes ineffective; old strip-only mode never initiated crouching. Replacement holds/releases duck for 0.5 s, caps choke at min(budget,14), pauses in air/jump/attack/use. Angle probes run after phase8.
+- Logging starts on selection/config reload: `skeet-restriction-tests.log` in game working directory, or existing diagnostic log. `RESTRICTION_SELECT`, `RESTRICTION_TEST`, `RESTRICTION_FINAL` include test names, immediate status changes, periodic samples, skip reasons, before/after angles, raw/saved angle bits, NaN flags, checksum, choke/send and observed local duck. Final capture is not server acceptance.
+- Validation: DLL/all-source link check built; restriction-probe and buybot/menu tests pass, including log cadence/transitions, command isolation, duck cycle and config round trips. Menu fixture logs verified on disk. In-game fix validation pending; no cvar detection.
+### KB-008 — Lua trial port: what only the game can settle
+- Component: `lua/extended_yaw.lua`, `lua/persistence_extras.lua` (D-007). Status: **Implemented-unverified**, 2026-12-01, `ed6627e+wip`. Tracked in `docs/session/ACTIVE.md`.
+- Offline suites pass under the pinned LuaJIT, so install/take-over/uninstall all execute for real; the host stubs the in-process ffi address restrictions, so it proves nothing about the live hook.
+- **Hypothesis** — the `buf-48`/`buf-44` stack offsets and the `VClient018` index-24 slot come from a third-party RE of this same client build. A differing build fails the range checks (backups 0..7, new 1..62) and the hook falls through without extending: inert, not a crash. Settle with `binary-analysis`.
+- **Unresolved** — whether CS:GO writes CLC_Move `num_new_commands` after the serialise loop. If before, raising the stack local does nothing and the tail is dropped silently.
+- **Unresolved** — the `client.dll` `WriteUsercmd` signature match; whether the tail desyncs beyond the 60° body limit; whether pose parameter 12 is the landing one on this build; ladder speed and LBY-breaker interval feel.
+- To try: copy `lua/*.lua` into the game working directory under `lua\`, enable them in the menu script list, use the Lua tab.

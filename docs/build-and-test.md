@@ -2,7 +2,7 @@
 
 ## Prerequisites
 CMake ≥3.21, Ninja, Python ≥3.9, LLVM-MinGW with i686 tools. `build.ps1` needs `-ToolchainRoot` or env `SKEET_LLVM_MINGW_ROOT`. Dependencies are vendored; no downloads.
-On this machine cmake/ninja are not on PATH (VS 2022 BuildTools ships cmake.exe, ctest.exe); the toolchain path is machine-specific — see auto-memory `build-and-launch-setup`.
+On this machine cmake/ninja are not on PATH. **Verified 2026-12-01**: VS 2022 BuildTools ships *both*, at `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe` and `...\CMake\Ninja\ninja.exe`. Don't guess these paths or the toolchain root — run `python tools/env-check.py`, which prints the exact `-CMake`/`-Ninja`/`-ToolchainRoot` values (registry: `docs/tools.md`).
 PowerShell script execution is disabled by policy: run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 ...`.
 
 ## Build
@@ -17,12 +17,40 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -ToolchainRo
 ## C++ port tests
 - Enabled by CMake option `SKEET_BUILD_PORT_TESTS` (`cmake/port-tests.cmake`); it is ON in the `native-core-x86` cache.
 - Each test is a standalone exe `build\native-core-x86\skeet_<name>_tests.exe`, exit code 0 = pass. **Verified**: `skeet_resolver_policy_tests.exe` (0.5 s) and `skeet_menu_persistence_tests.exe` pass when run directly from that directory.
-- Registered tests (13, from `port-tests.cmake`): buybot, resolver_diagnostics, resolver_log, diagnostic_path, resolver_observation, scanning_geometry, resolver_policy, resolver_menu, jitter_feedback, menu_persistence, persist_trigger, render_scratch, anti_aim_builder. Exe name = `skeet_<name>_tests` (`skeet_buybot_tests` is built from two source files).
-- Build one: `cmake --build build\native-core-x86 --target skeet_<name>_tests`. Run all: `ctest --test-dir build\native-core-x86 --output-on-failure` (ctest not run this session — Expected).
+- Registered tests (15, from `port-tests.cmake`): buybot, resolver_diagnostics, resolver_log, diagnostic_path, resolver_observation, scanning_geometry, resolver_policy, resolver_menu, jitter_feedback, menu_persistence, persist_trigger, render_scratch, anti_aim_builder, rage_record_hold, restriction_probe. Exe name = `skeet_<name>_tests` (`skeet_buybot_tests` is built from two source files).
+- Build one: `cmake --build build\native-core-x86 --target skeet_<name>_tests`. **Verified 2026-12-01, `ed6627e+wip`**: that incremental rebuild of `skeet_resolver_policy_tests` succeeded with the VS cmake from env-check (re-globs, relinks, seconds) and the exe exited 0. Run all: `ctest --test-dir build\native-core-x86 --output-on-failure` (ctest not run this session — Expected).
 - **Stale-exe warning (Verified 2026-11-29)**: exes in the build dir can predate sources. `skeet_anti_aim_config_tests.exe` exists but is not in `port-tests.cmake` (orphan); exes for scanning_geometry, jitter_feedback, render_scratch were absent (never built in that dir). Rebuild the target before trusting a pass.
 - Test sources `tests/*_test.cpp` use asserts (`-UNDEBUG` is applied for MinGW so asserts stay active).
 
+## Lua script tests (Verified 2026-12-01, `ed6627e`+wip)
+
+The scripts in `lua/` are not part of the DLL build; they are loaded at runtime by `src/script/`. Test them offline against the hook's own pinned interpreter:
+
+1. Build the host once (needs `build/native-core-x86/luajit-x86/src/libluajit.a`, produced by a normal build): compile `tools/lua_host.c` with the LLVM-MinGW `i686-w64-mingw32-clang`, `-I build/native-core-x86/luajit-x86/src`, linking `libluajit.a`. The four `skeet_lua_*` guard symbols are stubbed in that file; without them the link fails on undefined symbols.
+2. From the DLL source directory: `lua_host.exe tests/lua/extended_yaw_test.lua tests/lua lua/extended_yaw.lua` and `lua_host.exe tests/lua/extras_test.lua tests/lua lua/persistence_extras.lua`. Both print a `== ... passed` line; any failure is an assert.
+
+`tests/lua/skeet_stub.lua` holds the script-API stand-ins and re-declares the `setup_command` struct from `src/script/compat.cpp` — keep the two in step. The extended-yaw test builds a fake `CInput`, a `VClient018` vtable and a `bf_write` frame, so the hook install, the packet take-over and the uninstall all run for real; the guard stubs mean the host does **not** reproduce the in-process ffi address restrictions.
+
+Verified behaviour of LuaJIT's ffi here: assigning a Lua boolean to a `uint32_t:1` bitfield works (`true`→1), and reading one yields a number, so command buttons compare against `1`, not `true`.
+
+## Archived shot reports
+
+From the DLL source directory, run `python tools/resolver_report.py "<game dir>" --command <original command number>` to see matching decision and feedback events across retained log segments. Rows with a remapped command keep their original shot identity. A health change alone leaves a shot unconfirmed.
+
+**Verified** 2026-12-01, `ed6627e+wip`. The summary treats archived `MISS reason=unconfirmed` rows as unconfirmed and lets a later `HIT` resolve the shot. In session `1812043338907006`, `--last 1 --trace` reports 44 hits, two classified misses, 54 unconfirmed outcomes, and 21 death outcomes across 121 shots. The displayed hit rate uses the 46 aim-relevant outcomes. `python -B tests/resolver_report_test.py` covers the legacy log format. The capture's `HEALTH` build ID differs from the ID embedded in the current `native-core-x86` DLL and recorded in `resolver-source-id.txt`.
+
+The same report groups consecutive no-fire observations by session, reset epoch, target and reported reason or status. A missing command ends the measured span. **Verified** against the archive at `ed6627e+wip` on 2026-11-30. Target 27 had 29 consecutive empty batches and five rejected batches before shot 6 on command 134932. The log records a hurt event for 143 damage. The statuses alone do not establish when the weapon was ready.
+
+**Historical capture**, 2026-12-01, `ed6627e+wip`. In session `1783627423144004`, epoch 3, command `31707` had an empty batch after all 26 traces for slot 4 returned zero damage. The first failed trace recorded a penetration failure. The old `EVENT_GATE kind=hurt` row lacked the participants and damage. That capture cannot correlate the incoming hit with the scan.
+
+**Verified offline**, 2026-12-01, `ed6627e+wip`. The shot mirror now retains `LOCAL_DAMAGE_TAKEN` with attacker slot, damage and the last outgoing command at event receipt, including when no shot is pending. `RAGE_SCAN_REJECT` includes the scan command, recorded and live target origins, and the first failed point and obstruction. `resolver_report.py --command` shows these fields. The received event's command is a correlation point. The shot may have occurred earlier. Live capture is pending.
+
+**Verified** 2026-12-01, `ed6627e+wip`. The report retains the evidence source for unconfirmed shots. In session `1783627423144004`, 19 of 41 unconfirmed outcomes lacked a matched impact. The other 22 recorded an observed impact, multiple impacts, or ambiguous events. `RAGE_SHOT_POINT` records the aimed hitgroup, weapon and active policy flags for newly committed shots. The game hurt event separately reports where a hit landed.
+
+**Verified** 2026-11-30, `ed6627e+wip`. `python tests/resolver_report_test.py` covers reordered, missing and conflicting evidence, reused IDs, and duplicate events in rotated or mirrored logs. The tested archive contained 955 shots across 16 sessions. It lacked the forecast-horizon events needed to establish first-qualified-command timing.
+
 ## Formatting
+
 `python tools/format.py --check` needs clang-format ≥23; clang-format was NOT on PATH (2026-11-29), so formatting checks can't run until it's installed.
 
 ## Launcher tests (Expected, not run this session)

@@ -6,6 +6,12 @@
 - Checklist for a new setting: (1) hash chosen, unique; (2) registered in a running initializer; (3) `.cpp` listed in `cmake/client-sources.cmake`; (4) menu binds after registration; (5) save→load round-trip works (`tests/menu_persistence_test.cpp` pattern).
 - Note from memory: arbitrary `bind_initializer` identities are not dispatched; only the existing initializer entries run (Historical, unverified this session).
 
+## Lua-created controls (Verified 2026-12-01, `ed6627e`+wip)
+- `ui.new_*` resolves its first two arguments against *existing* menu tabs and categories by name (`UiModule::parse_target`, `src/script/ui_module.cpp`); an unknown tab or category is an argument error. Scripts therefore use the stock `Lua` tab, whose categories are `A` and `B` (`src/menu/root_menu.cpp`, `RootLuaTab`).
+- The descriptor hash is taken from the concatenation tab + category + label, so **two controls in the same category may not share a label** — the second one silently binds to the first one's value. Caught in practice by `tests/lua/skeet_stub.lua`, which asserts on duplicates.
+- A label beginning with `\n` is blanked (the control renders without text), and the newline still counts toward the hash.
+- Script descriptors are created on the fly (`initialize_boolean_config` and friends), so they need no entry in `config_initializers.cpp`.
+
 ## Storage layer
 `src/config_storage/` — blob_value, config_stream_view, named_storage, native_blob(_owner), owner, preserved, presets, preset_runtime, registry_binding, settings_capture, settings_owner, settings_persistence, storage. Headers: `include/skeet/config_storage/`. Old configs with removed settings still load; unknown/ignored values are tolerated (Expected; see `RESOLVER_SETTINGS.md`).
 Menu persistence also depends on the Windows registry binding (`registry_binding.cpp`); a recent commit "restore REG_SZ menu settings" (7a6748c) touched startup for that.

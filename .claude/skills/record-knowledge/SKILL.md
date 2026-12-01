@@ -7,8 +7,10 @@ description: Persist verified findings after a task, or repair docs. Use when a 
 ## Where it goes (update existing first; `rg` for duplicates)
 | Finding | Destination |
 |---|---|
-| Symptom + verified cause/fix | `docs/known-issues.md` (new KB-nnn, or update status of existing) |
+| Open problem: symptom, findings, attempts | the GitHub issue (`issue-tracker` skill) - **not** a doc |
+| Settled, reusable gotcha + its fix | `docs/known-issues.md` (new KB-nnn, or update an existing status) |
 | Command / prerequisite / gotcha | `docs/build-and-test.md` |
+| Tool location, availability, how to verify it | `docs/tools.md` |
 | Config / registration fact | `docs/config-formats.md` |
 | Design or process choice | `docs/decisions.md` |
 | Directory / entry-point change | `docs/project-map.md` |
@@ -17,4 +19,4 @@ description: Persist verified findings after a task, or repair docs. Use when a 
 ## Entry rules
 Include symptom, component, rev (`git rev-parse --short HEAD`, +wip if dirty), cause (if confirmed), evidence command, status, remaining uncertainty. <=300 tokens. No code blocks, no machine paths.
 ## Decay check
-If the task contradicted a doc, fix it and mark the old claim Superseded. If you changed a path/command a skill cites, update the skill. Touch `docs/INDEX.md` only when adding or removing a file or skill. Overwrite `docs/session/HANDOFF.md`.
+If the task contradicted a doc, fix it and mark the old claim Superseded. If you changed a path/command a skill cites, update the skill. Touch `docs/INDEX.md` only when adding or removing a file or skill. Update the task's block in `docs/session/ACTIVE.md`.
