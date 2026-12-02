@@ -18,6 +18,7 @@ TargetRecordChoice choose_target_record(const TargetRecordHistory& history,
         if ((y * y + x * x) + z * z > 4096.0f)
             return {};
         origin = record->origin;
+        if (record->flags & 0x100u) continue;
         result = {record, i};
         // Native COMISS/JAE continues traversal for unordered values.
         if (requested_time >= float(record->simulation_tick) * interval)

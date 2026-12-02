@@ -329,6 +329,10 @@ void append_target_record_ticks(const client::CommandFrame& frame, void* target,
                 mask = 1;
             break;
         }
+        if (record.flags & 0x100u) {
+            previous = origin;
+            continue;
+        }
         if (record.simulation_tick <= last) {
             if (record.simulation_tick < first) {
                 if (age == 0 && raw_first <= record.simulation_tick)
