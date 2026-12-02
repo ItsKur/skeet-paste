@@ -1,5 +1,4 @@
 #include "skeet/config_storage/owner.hpp"
-#include "skeet/resolver_runtime/database.hpp"
 #include "skeet/config_storage/preset_runtime.hpp"
 #include "skeet/config_storage/preserved.hpp"
 #include "skeet/config_storage/settings_capture.hpp"
@@ -183,7 +182,7 @@ ConfigStorageOwner::ConfigStorageOwner(ConfigRegistries& registry,
                                        ui::ScriptsMenuValues script_values)
     : impl_(std::make_unique<Impl>(registry, std::move(native), window, bridge, script_ui,
                                    settings_values, script_values)) {}
-ConfigStorageOwner::~ConfigStorageOwner() { resolver_runtime::database_stop(); }
+ConfigStorageOwner::~ConfigStorageOwner() = default;
 ConfigRegistries& ConfigStorageOwner::configuration() noexcept {
     return impl_->configuration;
 }
@@ -217,12 +216,6 @@ void ConfigStorageOwner::bind_menu(ui::RootMenu& menu, script::ScriptManager& sc
     impl_->runtime.bind_menu(menu, impl_->presets, scripts);
     impl_->capture.bind_menu(menu, scripts);
     impl_->menu = &menu;
-    const auto& native_path = impl_->native->path();
-    if (native_path.buffer && native_path.length) {
-        std::u16string path(native_path.buffer, native_path.length / sizeof(char16_t));
-        if (path.starts_with(u"\\??\\")) path.replace(0, 4, u"\\\\?\\");
-        resolver_runtime::database_start(std::filesystem::path(path).parent_path() / L"resolver.db");
-    }
 }
 bool ConfigStorageOwner::menu_bound_to(const ui::RootMenu& menu) const noexcept {
     return impl_->menu == &menu;

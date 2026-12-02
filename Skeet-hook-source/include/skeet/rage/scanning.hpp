@@ -3,7 +3,6 @@
 #include "skeet/rage_points.hpp"
 #include "targeting_commit.hpp"
 #include "scan_hypotheses.hpp"
-#include "skeet/resolver_runtime/policy.hpp"
 #include <atomic>
 
 namespace skeet::anti_aim {
@@ -70,8 +69,6 @@ struct ScanContext {
     void* const* trace_filter_vtable;
     const anti_aim::TargetTraceEntities& trace_entities;
     const ExperimentalDamageContext* damage_context = nullptr;
-    const resolver_runtime::ResolverSettings* resolver_settings = nullptr;
-    const std::uint8_t* resolver_enabled = nullptr;
 };
 struct ScanRequest {
     void* target_player;
@@ -80,8 +77,6 @@ struct ScanRequest {
     std::uint32_t descriptor_flags;
     std::span<std::uint32_t, 3> completed;
     std::uint32_t ordinal;
-    std::int32_t command;
-    bool pistol;
 };
 
 // Native4335CD37..43364782. The context owns concrete engine/model bindings;

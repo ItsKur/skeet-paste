@@ -22,7 +22,6 @@ void initialize_storage(const RageResetBindings& bindings) noexcept {
         std::memset(&evaluation.native, 0, sizeof(evaluation.native));
         evaluation.record.header.field_00 = 0;
         evaluation.extrapolated = false;
-        evaluation.held = false;
         evaluation.rebuild_usage = {};
         evaluation.forecast_status = PoseForecastStatus::no_request;
         evaluation.extrapolation_ticks = 0;

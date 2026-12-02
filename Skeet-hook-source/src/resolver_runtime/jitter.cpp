@@ -68,30 +68,6 @@ JitterPoseEstimate estimate_jitter_pose(float eye_yaw, float animation_yaw,
         return {anchor};
     return closest_pose(anchor, {eye, eye - maximum_yaw, eye + maximum_yaw}, confidence_margin);
 }
-bool retain_jitter_shot_feedback(const JitterShotFeedback& feedback,
-                                const JitterPoseEstimate& estimate, float eye_yaw,
-                                float maximum_yaw, float now) noexcept {
-    if (!estimate.valid() || !std::isfinite(now) || !std::isfinite(eye_yaw) ||
-        !std::isfinite(feedback.fired_yaw))
-        return false;
-    const float age = now - feedback.fired_time;
-    if (!(feedback.fired_time > 0 && age >= 0 && age <= 1.0f &&
-          yaw_distance(eye_yaw, feedback.fired_yaw) <= 4.0f))
-        return false;
-    const auto attempt = feedback.selected_attempt % 3u;
-    const float miss_age = now - feedback.prior_miss_time;
-    // A verified miss advances the attempt. Do not immediately replace it
-    // with the same animation prior that selected the rejected pose.
-    if (attempt != estimate.attempt && feedback.prior_miss_count > 0 &&
-        feedback.prior_miss_time >= feedback.fired_time &&
-        miss_age >= 0 && miss_age <= 0.5f)
-        return true;
-    if (age > 0.25f)
-        return false;
-    const float delta = attempt == 1 ? -maximum_yaw : attempt == 2 ? maximum_yaw : 0.0f;
-    const float error = yaw_distance(eye_yaw + delta, estimate.anchor);
-    return error - estimate.error <= std::max(3.0f, maximum_yaw * 0.15f);
-}
 const char* jitter_decision_name(JitterDecision decision) noexcept {
     switch (decision) {
     case JitterDecision::animation_yaw: return "animation-yaw-prior";

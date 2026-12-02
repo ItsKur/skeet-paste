@@ -29,16 +29,6 @@ void anti_aim_correction(void* context) { //43490A1A, descriptor4346753C
     append(source, source.rage.experimental_rage);
     for (const auto option : rage::active_experimental_rage_options)
         append(source, source.rage.experimental_options[std::size_t(option)]);
-    resolver_runtime::register_settings(source.configuration, source.rage.resolver);
-    // Native addition: dormant aimbot. rage::initialize_global_settings is not
-    // on the startup path, so these must be registered here for the menu.
-    auto& r = source.configuration;
-    auto& g = source.rage;
-    initialize_boolean_config(r.descriptors, g.dormant_aimbot, rage::dormant_aimbot_hash);
-    initialize_hotkey_config(r, g.dormant_aimbot_key, rage::dormant_aimbot_key_hash, 0x1B,
-                             HotkeyMode::always);
-    initialize_boolean_config(r.descriptors, g.dormant_logs, rage::dormant_logs_hash);
-    initialize_boolean_config(r.descriptors, g.dormant_indicator, rage::dormant_indicator_hash);
 }
 void visual_recoil(void* context) { //43490A34, descriptor4346744C
     auto& source = bindings(context);

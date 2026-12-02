@@ -181,7 +181,6 @@ void ClientClassFactoryRuntime::initialize_player(void* networkable,
         lagcomp::clear_history_records(owner->history, players_.records());
         std::memset(&owner->native, 0, sizeof owner->native);
         owner->history = {};
-        owner->airborne_rollback = {};
         owner->publish_history();
         write(owner_bytes, 0xAA, std::uint16_t(0xFFFF));
     }

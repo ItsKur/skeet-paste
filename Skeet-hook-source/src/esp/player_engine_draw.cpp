@@ -1,4 +1,3 @@
-#include "skeet/rage/dormant_aim.hpp"
 #include "skeet/esp/player_engine.hpp"
 #include "skeet/esp/entity_overlay.hpp"
 #include "skeet/esp/flag_table_initializer.hpp"
@@ -262,10 +261,6 @@ void draw_live_prepared_player(ui::RenderQueue& queue, const PlayerEspConfig& co
                 reload = source.reload_cycle(player);
             if (config.flags.value) {
                 draw_flags(queue, side, small, player_overlay_flags(player, c, source), c.flags);
-                if (rage::dormant_aim_targeting(prepared.entity_index)) {
-                    queue.text(side.x, side.y, 0xFFFFFFFFu, 4, 0, u"DA");
-                    side.y = add(side.y, small);
-                }
                 if (c.scripts && c.script_flags)
                     script::draw_flags(*c.scripts, *c.script_flags, queue, prepared.entity_index,
                                        side, small);

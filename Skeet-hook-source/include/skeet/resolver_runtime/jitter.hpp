@@ -15,14 +15,6 @@ struct JitterPoseEstimate {
 };
 JitterPoseEstimate estimate_jitter_pose(float eye_yaw, float animation_yaw,
                                         float maximum_yaw) noexcept;
-struct JitterShotFeedback {
-    float fired_time = 0, fired_yaw = 0;
-    float prior_miss_time = 0;
-    std::uint32_t prior_miss_count = 0;
-    std::uint8_t selected_attempt = 0;
-};
-bool retain_jitter_shot_feedback(const JitterShotFeedback&, const JitterPoseEstimate&,
-                                float eye_yaw, float maximum_yaw, float now) noexcept;
 enum class JitterDecision : std::uint8_t {
     not_applied,
     animation_yaw,

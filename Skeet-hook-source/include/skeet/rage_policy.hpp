@@ -23,7 +23,6 @@ struct RageBodyAimPolicy {
 // 0x43351A85..0x43351B51, including the final target-state safe-mask gate.
 // Configuration bit 1 (Low inaccuracy) has no effect in this consumer.
 void apply_rage_body_disablers(RageBodyAimPolicy&, std::uint8_t options) noexcept;
-void widen_resolver_body_hitboxes(RageHitboxMasks&) noexcept;
 
 struct RageThresholdSettings {
     std::int32_t minimum_chance = 50; // config hash 0x3F5E5553, +0x2C

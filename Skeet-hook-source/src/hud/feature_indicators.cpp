@@ -78,28 +78,6 @@ void draw_ping_latency_indicator(ui::RenderQueue& queue, script::Bridge& scripts
     }
     esp::draw_indicator(scripts, queue, cursor, "PING", color, layout, -1, -1.0f);
 }
-// Native dormant aimbot "DA": green while aiming at a dormant player, red when
-// no dormant enemy is known, white otherwise.
-void draw_dormant_rage_indicator(ui::RenderQueue& queue, script::Bridge& scripts,
-                                 const rage::GlobalSettings& global, InputBitmap input,
-                                 std::int32_t& cursor, const esp::IndicatorLayout& layout) {
-    // Dormant aimbot, its key and the indicator checkbox, as in the Lua paint callback.
-    if (!global.dormant_aimbot.value || !global.dormant_indicator.value ||
-        !hotkey_active(global.dormant_aimbot_key.value.binding, input))
-        return;
-    auto color = 0xC8FFFFFFu;
-    switch (rage::dormant_indicator_state()) {
-    case rage::DormantIndicator::targeting:
-        color = 0xFF15C28Fu;
-        break;
-    case rage::DormantIndicator::no_targets:
-        color = 0xFF3200FFu;
-        break;
-    case rage::DormantIndicator::idle:
-        break;
-    }
-    esp::draw_indicator(scripts, queue, cursor, "DA", color, layout, -1, -1.0f);
-}
 void draw_rage_indicators(ui::RenderQueue& queue, script::Bridge& scripts,
                           const rage::GlobalSettings& global, const rage::AimbotSettings& config,
                           const IntegerConfig& feature_indicators, const esp::RuntimePlayer& local,
@@ -117,7 +95,6 @@ void draw_rage_indicators(ui::RenderQueue& queue, script::Bridge& scripts,
         if ((mask & 256) && config.damage_override.value &&
             hotkey_active(config.damage_override_key.value.binding, input))
             esp::draw_indicator(scripts, queue, cursor, "MD", 0xC8FFFFFFu, layout, -1, -1.0f);
-        draw_dormant_rage_indicator(queue, scripts, global, input, cursor, layout);
     }
     esp::draw_hitbox_highlight(queue, visualization, highlight_state, local, highlight_context);
 }

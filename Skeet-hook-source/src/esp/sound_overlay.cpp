@@ -1,4 +1,3 @@
-#include "skeet/rage/dormant_aim.hpp"
 #include "skeet/esp/sound_overlay.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "detail.hpp"
@@ -211,8 +210,7 @@ void SoundOverlay::consume(RuntimePlayer* view, const ActiveSound& sound,
     const auto index = c.players.index(*player);
     auto* cached = c.state.cache.get(std::uint32_t(index));
     if (c.players.resource() && c.players.dormant(*player)) {
-        if ((!c.config.dormant.value && !rage::dormant_tracking()) ||
-            !dormant_alive(player, c.players))
+        if (!c.config.dormant.value || !dormant_alive(player, c.players))
             return;
     } else if (!c.config.visualize_sounds.value || c.players.life(*player) != 0)
         return;
@@ -242,8 +240,6 @@ void SoundOverlay::consume(RuntimePlayer* view, const ActiveSound& sound,
     if (hit.all_solid || hit.start_solid || !(hit.fraction < 1.0f))
         return;
     auto position = vector(hit.end);
-    if (c.players.dormant(*player))
-        rage::record_dormant_position(index, {position.x, position.y, position.z});
     if (c.config.dormant.value && c.players.dormant(*player)) {
         if (cached->geometry.last_live_tick < clock_tick(c)) {
             update_player_geometry(cached->geometry, *player, c.players, position);
@@ -282,8 +278,7 @@ void SoundOverlay::consume(RuntimePlayer* view, const ActiveSound& sound,
 void process_sound_overlay(RuntimePlayer* view, SoundOverlay& owner,
                            const ActiveSoundTree* const& source, const SoundOverlayContext& c) {
     if (!view || !source || c.players.game_type() == 6 ||
-        (!c.config.visualize_sounds.value && !c.config.dormant.value &&
-         !rage::dormant_tracking()))
+        (!c.config.visualize_sounds.value && !c.config.dormant.value))
         return;
     auto index = first_sound(*source);
     while (index != -1) {
@@ -317,7 +312,7 @@ void SoundHistoryReceiver::process_incoming() {
 
 void update_dormant_radar(const void* packet, DormantRadarOffsets offsets,
                           const SoundOverlayContext& c) {
-    if ((!c.config.dormant.value && !rage::dormant_tracking()) || !packet)
+    if (!c.config.dormant.value || !packet)
         return;
     const auto raw_index = field<std::uint32_t>(packet, offsets.zero_based_index);
     const auto index = std::bit_cast<std::int32_t>(raw_index + 1u);
@@ -343,10 +338,6 @@ void update_dormant_radar(const void* packet, DormantRadarOffsets offsets,
     if (hit.start_solid || hit.all_solid)
         return;
     const auto position = vector(hit.end);
-    if (dormant_alive(player, c.players))
-        rage::record_dormant_position(index, {position.x, position.y, position.z});
-    if (!c.config.dormant.value)
-        return;
     const auto dx = position.x - cached->geometry.origin.x;
     const auto dy = position.y - cached->geometry.origin.y;
     const auto dz = position.z - cached->geometry.origin.z;

@@ -1,4 +1,3 @@
-#include "skeet/rage/dormant_aim.hpp"
 #include "skeet/rage/feedback_runtime_owner.hpp"
 #include "skeet/rage/pending_shot_publication.hpp"
 #include "skeet/rage/spread_storage.hpp"
@@ -171,7 +170,6 @@ struct FeedbackRuntimeOwner::Data {
     FeedbackPacketBindings packet;
     PendingShotPublicationBindings pending;
     FeedbackOwnerBindings factory;
-    DormantAimEvents dormant_events;
     Data(ClientRuntimeStorage& s, const client::EngineRuntimeBindings& e,
          client::ConfigurationRuntimeOwner& c, client::HistoryRuntimeOwner& h,
          engine::SceneQueryRuntimeOwner& q, animation::RuntimeOwner& b,
@@ -250,9 +248,7 @@ struct FeedbackRuntimeOwner::Data {
                   packet,
                   *s.data().native_cell<std::int32_t*>(0x43475B2Cu),
                   s.data().native_cell<void*>(0x4346A514u),
-                  s.data().native_cell<FeedbackOwner*>(0x43475A7Cu)},
-          dormant_events(s.event_registry(), scripts.normal_log(),
-                         s.data().native_cell<void*>(0x4346A87Cu)) {
+                  s.data().native_cell<FeedbackOwner*>(0x43475A7Cu)} {
         runtime.resolver_rework = c.rage_settings().global.experimental(ExperimentalRageOption::resolver);
     }
 };

@@ -3,7 +3,6 @@
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/lagcomp/update_timing.hpp"
 #include "../rage_math.hpp"
-#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -80,10 +79,7 @@ void between_shots(const client::CommandFrame& frame, const PostFiringMovementBi
                           : engine::invoke<float>(weapon(frame), 435, frame.field_b0);
     const auto difference = std::bit_cast<float>(
         std::bit_cast<std::uint32_t>(frame.inaccuracy_c4 - time) & 0x7FFFFFFFU);
-    // Settled when within ~5% of the stance's resting inaccuracy (exact equality
-    // only happens many ticks after the spread has effectively recovered).
-    const auto tolerance = std::max(0.0001f, std::fabs(time) * 0.05f);
-    if (tolerance > difference)
+    if (0.0001f > difference)
         b.scheduler_flags |= 0x10U;
 }
 }

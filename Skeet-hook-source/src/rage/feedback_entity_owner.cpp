@@ -58,6 +58,7 @@ bool FeedbackEntityBindings::ray_tests_disabled() const noexcept {
 }
 void reset_feedback_events(FeedbackEntityOwner& owner) noexcept {
     owner.feedback.recent_position_count = 0;
+    owner.feedback.events.feedback.clear();
 }
 void reconcile_feedback_events(FeedbackEntityOwner& owner) {
     reconcile_shot_feedback(owner.feedback, owner.runtime, owner.bindings);

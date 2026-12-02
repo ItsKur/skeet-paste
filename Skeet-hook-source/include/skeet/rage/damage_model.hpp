@@ -1,7 +1,6 @@
 #pragma once
 #include "skeet/rage/ballistics.hpp"
 #include "skeet/rage/scanning_geometry.hpp"
-#include <optional>
 
 namespace skeet::rage {
 struct BulletDamageModel {
@@ -38,9 +37,7 @@ struct DamageIntersection {
 };
 DamageIntersection intersect_damage_ray(const RageVector& origin, const RageVector& direction,
                                          float range, std::span<const RageScanHitbox>,
-                                         const RageBoxClipper&,
-                                         std::optional<std::int32_t> priority_hitgroup = std::nullopt,
-                                         float priority_epsilon = 1.0f); // world units
+                                         const RageBoxClipper&);
 struct DamageRayResult {
     DamageIntersection hit;
     float health_damage = 0;
@@ -50,6 +47,5 @@ DamageRayResult trace_damage_ray(BallisticEngine&, BallisticEntity source,
                                   const RageVector& origin, const RageVector& direction,
                                   std::span<const RageScanHitbox>, const RageBoxClipper&,
                                   const BallisticFilter&, BallisticQuery,
-                                  const BulletDamageModel&,
-                                  std::optional<std::int32_t> priority_hitgroup = std::nullopt);
+                                  const BulletDamageModel&);
 }

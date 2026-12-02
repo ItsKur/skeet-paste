@@ -1,5 +1,4 @@
 #include "skeet/network/tick_shift_observers.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/client/entity_command_owner.hpp"
 #include "skeet/client/prediction_history_owner.hpp"
 #include "skeet/misc/viewmodel_lag.hpp"
@@ -45,11 +44,8 @@ void TICK_SHIFT_RECHARGE_FAST generated_feedback(NativeTickShiftRechargeReceiver
     // Complete433C86CE: word1 is retained; only mutable word3 changes.
     for (auto& record : owner.state.pending) {
         const auto command = std::bit_cast<std::int32_t>(record.words[1]);
-        if (owner.last_outgoing < command && command < final_command) {
-            rage::diagnostic("COMMAND_REMAP", false, "id=%u orig_cmd=%d old_cmd=%u cmd=%d cause=generated_DT",
-                             record.words[5], command, record.words[3], final_command);
+        if (owner.last_outgoing < command && command < final_command)
             record.words[3] = std::uint32_t(final_command);
-        }
     }
 }
 void TICK_SHIFT_RECHARGE_FAST generated_viewmodel(NativeTickShiftRechargeReceiver* receiver, void*,
@@ -139,7 +135,6 @@ void TickShiftRechargeObserverRegistry::notify_recharge(void* player, std::int32
 }
 void TickShiftRechargeObserverRegistry::notify_generated(void* player, std::int32_t final_command,
                                                        std::int32_t count) const {
-    rage::diagnostic("GENERATED", false, "final_cmd=%d count=%d", final_command, count);
     //4335B693/6A0: end and begin are captured before the first slot0 call.
     auto** const end = owners_.end;
     auto** cursor = owners_.begin;

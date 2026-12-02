@@ -44,10 +44,6 @@ void draw_rage_indicators(ui::RenderQueue& queue, script::Bridge& scripts,
                           const esp::AimbotVisualizationConfig& visualization,
                           esp::HitboxHighlightState& highlight_state,
                           const esp::HitboxHighlightContext& highlight_context);
-// Native dormant aimbot "DA" (Rage > Other "Dormant aimbot indicator").
-void draw_dormant_rage_indicator(ui::RenderQueue& queue, script::Bridge& scripts,
-                                 const rage::GlobalSettings& global, InputBitmap input,
-                                 std::int32_t& cursor, const esp::IndicatorLayout& layout);
 struct TickShiftIndicatorBindings {
     void* entity_list = nullptr;
     std::uint32_t life_state, active_weapon, weapon_definition;

@@ -82,6 +82,5 @@ private:
     Category category_;
     std::unique_ptr<QuickPeekMenu> quick_peek_;
     std::array<VisibilityLink, 2> experimental_links_{};
-    std::array<VisibilityLink, 2> dormant_links_{};
 };
 } // namespace skeet::ui

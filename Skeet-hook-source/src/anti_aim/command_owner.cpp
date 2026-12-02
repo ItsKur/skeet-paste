@@ -8,7 +8,6 @@
 #include "skeet/lagcomp/native_history_boundaries.hpp"
 #include "skeet/core.hpp"
 #include "skeet/network/tick_shift_status.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/events/registry.hpp"
 #include "skeet/movement/collision.hpp"
 #include "skeet/movement/command_runtime.hpp"
@@ -379,11 +378,10 @@ bool restrict_switch(const BuilderExtras& extras) {
 // Defensive detection (tick base dropping >3 below the maximum seen, or the
 // simulation time running backwards) plus the per-cycle lifetime/switch.
 void track_behaviour(CommandOwner& owner, void* player, const BuilderExtras& extras,
-                     int exploit) {
+                     [[maybe_unused]] int exploit) {
     auto& r = behaviour;
     const auto tick_base = field<std::int32_t>(player, owner.offsets.tick_base_3d10b94c);
     const auto difference = tick_base - r.tick_base_max;
-    const bool was_defensive = r.defensive;
     r.defensive = difference < -3;
     const auto health = field<std::int32_t>(player, owner.defensive.health);
     if (health > 0 && r.last_health > health)
@@ -393,21 +391,8 @@ void track_behaviour(CommandOwner& owner, void* player, const BuilderExtras& ext
         r.tick_base_max = 0;
     r.tick_base_max = (std::max)(tick_base, r.tick_base_max);
     const auto& entity = owner.phase6.entity_offsets;
-    const bool was_lag_peek = r.lag_peek;
     r.lag_peek = field<float>(player, entity.simulation_time) <
                  field<float>(player, entity.old_simulation_time);
-    // Diagnostic (SKEET_DIAGNOSTICS): answers whether the tick-base drop is
-    // ever visible at this sample point. Logged only when a state flips or a
-    // large drop is seen, so it is silent in normal operation.
-    if (rage::diagnostic_active() &&
-        (r.defensive != was_defensive || r.lag_peek != was_lag_peek || difference < -3))
-        rage::diagnostic("DEFENSIVE_TRACE", false,
-                         "tick_base=%d max=%d diff=%d defensive=%d lag_peek=%d exploit=%d "
-                         "choked=%d sched=%08X ts_mode=%d ts_ready=%d movement_owner=%d",
-                         tick_base, r.tick_base_max, difference, int(r.defensive),
-                         int(r.lag_peek), exploit, int(*owner.globals.choked),
-                         unsigned(owner.globals.scheduler_flags), int(network::tick_shift_status.mode),
-                         int(network::tick_shift_status.charged), int(owner.movement_owner != nullptr));
     if (*owner.globals.choked == 0) {
         ++r.lifetime;
         r.pass = restrict_switch(extras);

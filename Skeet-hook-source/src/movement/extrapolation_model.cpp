@@ -9,9 +9,6 @@ namespace skeet {
 namespace {
 constexpr float velocity_tolerance = 2.0f;
 constexpr std::uint32_t ground = 1u;
-// sv_maxusrcmdprocessticks 17 allows a 16-command choke, i.e. records 17 ticks
-// apart; keep one tick of slack for the airborne span fit.
-constexpr std::int64_t maximum_airborne_span_ticks = 18;
 
 float length_xy(float x, float y) noexcept {
     return std::sqrt(x * x + y * y);
@@ -30,17 +27,10 @@ std::optional<ExtrapolatedMotion> fit_span(const lagcomp::LagRecordHeader& older
                                           const lagcomp::LagRecordHeader& newer,
                                           const MovementSimulationRules& rules) noexcept {
     const auto ticks = std::int64_t(newer.simulation_tick) - older.simulation_tick;
-    const bool grounded = (newer.player_flags & ground) != 0;
-    const bool older_grounded = (older.player_flags & ground) != 0;
-    // Takeoff (grounded -> airborne) is accepted; landing inside a span is not.
-    const bool takeoff = !grounded && older_grounded;
-    const auto changed_flags = older.player_flags ^ newer.player_flags;
-    // Ducking in the air (crouch jump) changes the duck bit/amount mid-span.
-    const auto rejected_changes = grounded ? 7u : 4u;
-    if (ticks < 1 || ticks > (grounded ? 8 : maximum_airborne_span_ticks) ||
-        ((older.flags | newer.flags) & 0x300u) || (changed_flags & rejected_changes) ||
-        (grounded && (older.duck_amount != newer.duck_amount ||
-                      (newer.duck_amount != 0.0f && newer.duck_amount != 1.0f))))
+    if (ticks < 1 || ticks > 8 || ((older.flags | newer.flags) & 0x300u) ||
+        ((older.player_flags ^ newer.player_flags) & 7u) ||
+        older.duck_amount != newer.duck_amount ||
+        (newer.duck_amount != 0.0f && newer.duck_amount != 1.0f))
         return std::nullopt;
     for (unsigned axis = 0; axis < 3; ++axis)
         if (!std::isfinite(older.origin[axis]) || !std::isfinite(newer.origin[axis]) ||
@@ -52,28 +42,14 @@ std::optional<ExtrapolatedMotion> fit_span(const lagcomp::LagRecordHeader& older
     const float dx = newer.origin[0] - older.origin[0];
     const float dy = newer.origin[1] - older.origin[1];
     const float dz = newer.origin[2] - older.origin[2];
-    // A fakelagging jumper covers more than 64u across a long choke; scale the
-    // teleport guard with the span instead of using the lag-compensation radius.
-    const float maximum_travel = grounded ? 64.0f : std::max(64.0f, duration * 450.0f);
-    if (dx * dx + dy * dy + dz * dz > maximum_travel * maximum_travel)
+    if (dx * dx + dy * dy + dz * dz > 4096.0f)
         return std::nullopt;
     const float position_tolerance = 0.25f + duration * velocity_tolerance;
-    // Air strafe is not modelled; widen the planar tolerance while airborne.
-    const float planar_tolerance = grounded ? position_tolerance : 0.25f + duration * 30.0f;
-    const float planar_velocity_tolerance = grounded ? velocity_tolerance : 30.0f;
-    if (!grounded && !takeoff) {
+    const bool grounded = (newer.player_flags & ground) != 0;
+    if (!grounded) {
         const float fall = rules.gravity * duration;
-        // In-air duck shifts the origin by the hull difference.
-        const bool duck_changed =
-            (changed_flags & 2u) || older.duck_amount != newer.duck_amount;
-        const float z_tolerance = position_tolerance + (duck_changed ? 18.0f : 0.0f);
         if (std::fabs(newer.velocity[2] - (older.velocity[2] - fall)) > velocity_tolerance ||
-            std::fabs(dz - (older.velocity[2] - fall * 0.5f) * duration) > z_tolerance)
-            return std::nullopt;
-    } else if (takeoff) {
-        // The jump impulse lands somewhere inside the span; only the newest
-        // vertical state seeds the simulation, so require it to be plausible.
-        if (std::fabs(newer.velocity[2]) > 400.0f)
+            std::fabs(dz - (older.velocity[2] - fall * 0.5f) * duration) > position_tolerance)
             return std::nullopt;
     } else if (std::fabs(dz) > position_tolerance ||
                std::fabs(older.velocity[2]) > velocity_tolerance ||
@@ -92,9 +68,9 @@ std::optional<ExtrapolatedMotion> fit_span(const lagcomp::LagRecordHeader& older
         coast_delta.x += coast_velocity.x * dt;
         coast_delta.y += coast_velocity.y * dt;
     }
-    if (length_xy(coast_delta.x - dx, coast_delta.y - dy) <= planar_tolerance &&
+    if (length_xy(coast_delta.x - dx, coast_delta.y - dy) <= position_tolerance &&
         length_xy(coast_velocity.x - newer.velocity[0], coast_velocity.y - newer.velocity[1]) <=
-            planar_velocity_tolerance)
+            velocity_tolerance)
         return ExtrapolatedMotion{{}, true};
 
     const MovementVector step{(newer.velocity[0] - older.velocity[0]) / float(ticks),
@@ -102,13 +78,8 @@ std::optional<ExtrapolatedMotion> fit_span(const lagcomp::LagRecordHeader& older
     // Collision-free XY integrates the velocity after each acceleration step.
     const float ramp_time = (float(ticks) + 1.0f) * 0.5f;
     if (length_xy(dx - (older.velocity[0] + step.x * ramp_time) * duration,
-                  dy - (older.velocity[1] + step.y * ramp_time) * duration) > planar_tolerance)
-        // Air strafe curves the path; a ballistic coast from the newest
-        // velocity is the robust airborne forecast. Ground keeps rejecting.
-        return grounded ? std::nullopt : std::optional{ExtrapolatedMotion{{}, true}};
-    if (takeoff)
-        // A partially grounded span's acceleration does not carry into the air.
-        return ExtrapolatedMotion{{}, true};
+                  dy - (older.velocity[1] + step.y * ramp_time) * duration) > position_tolerance)
+        return std::nullopt;
     const float approach = step.x * newer.velocity[0] + step.y * newer.velocity[1];
     const float sideways = step.x * newer.velocity[1] - step.y * newer.velocity[0];
     const bool braking = grounded && approach < 0.0f && std::fabs(sideways) <= -approach * 0.05f;
@@ -117,14 +88,13 @@ std::optional<ExtrapolatedMotion> fit_span(const lagcomp::LagRecordHeader& older
 }
 
 std::optional<int> pose_receive_age(std::int32_t now, std::int32_t received,
-                                    float receive_interval, float simulation_interval,
-                                    std::int32_t limit) noexcept {
+                                    float receive_interval, float simulation_interval) noexcept {
     if (!(receive_interval > 0) || !(simulation_interval > 0) ||
         !std::isfinite(receive_interval) || !std::isfinite(simulation_interval))
         return std::nullopt;
     const auto elapsed = std::int64_t(now) - received;
     const double ticks = double(elapsed) * receive_interval / simulation_interval;
-    if (ticks < 0 || ticks >= limit + 0.5)
+    if (ticks < 0 || ticks >= maximum_pose_extrapolation_ticks + 0.5)
         return std::nullopt;
     return int(std::round(ticks));
 }
@@ -132,7 +102,7 @@ std::optional<int> pose_receive_age(std::int32_t now, std::int32_t received,
 std::optional<ExtrapolatedMotion> fit_extrapolated_motion(
     const lagcomp::RecordRing& ring, const MovementSimulationRules& rules,
     std::int32_t ticks) noexcept {
-    if (ticks < 1 || ring.count < 2 || ticks > pose_extrapolation_limit(ring.at(0).header) ||
+    if (ticks < 1 || ticks > maximum_pose_extrapolation_ticks || ring.count < 2 ||
         !(rules.interval_per_tick > 0.0f) || !std::isfinite(rules.interval_per_tick) ||
         !(rules.gravity >= 0.0f) || !std::isfinite(rules.gravity) ||
         !(rules.friction >= 0.0f) || !std::isfinite(rules.friction) ||
@@ -143,24 +113,17 @@ std::optional<ExtrapolatedMotion> fit_extrapolated_motion(
     auto latest = fit_span(previous, newest, rules);
     if (!latest || ticks == 1)
         return latest;
-    const bool airborne = !(newest.player_flags & ground);
-    const ExtrapolatedMotion ballistic{{}, true};
-    // Airborne targets are often only two records deep (long choke after a
-    // jump). Ballistic coast needs no acceleration history.
-    if (ring.count < 3) {
-        if (airborne)
-            return latest->coast ? latest : std::optional{ballistic};
+    if (ring.count < 3)
         return latest->coast && ticks == 2 ? latest : std::nullopt;
-    }
     const auto& older = ring.at(2).header;
     const auto earlier = fit_span(older, previous, rules);
     if (!earlier || earlier->coast != latest->coast)
-        return airborne ? std::optional{ballistic} : std::nullopt;
+        return std::nullopt;
     if (!latest->coast) {
         if (length_xy(earlier->velocity_step.x - latest->velocity_step.x,
                       earlier->velocity_step.y - latest->velocity_step.y) * float(ticks) >
             velocity_tolerance * 2.0f)
-            return airborne ? std::optional{ballistic} : std::nullopt;
+            return std::nullopt;
         const float span = float(std::int64_t(newest.simulation_tick) - older.simulation_tick);
         latest->velocity_step = {(newest.velocity[0] - older.velocity[0]) / span,
                                  (newest.velocity[1] - older.velocity[1]) / span, 0.0f};

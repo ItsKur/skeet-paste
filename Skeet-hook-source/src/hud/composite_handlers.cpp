@@ -27,7 +27,6 @@ void LiveRageHudBinding::draw(ui::RenderQueue& queue, void* player, std::int32_t
         if ((std::uint32_t(indicators.value) & 256u) && config.damage_override.value &&
             hotkey_active(config.damage_override_key.value.binding, input))
             esp::draw_indicator(scripts, queue, cursor, "MD", 0xc8ffffffu, layout, -1, -1.0f);
-        draw_dormant_rage_indicator(queue, scripts, global, input, cursor, layout);
     }
     esp::draw_live_hitbox_highlight(queue, visualization, highlight, player, highlight_context);
 }

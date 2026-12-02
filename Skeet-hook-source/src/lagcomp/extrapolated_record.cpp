@@ -91,8 +91,7 @@ RecordCaptureResult prepare_extrapolated_record(client::CommandFrame& frame, voi
         const auto& entity = bindings.preparation.entity;
         const auto receive_tick = sample_receive_tick(entity.engine, entity.receive_interval);
         const auto ticks = pose_receive_age(receive_tick, destination.header.receive_tick,
-                                            entity.receive_interval, entity.interval,
-                                            pose_extrapolation_limit(destination.header));
+                                            entity.receive_interval, entity.interval);
         if (!ticks) {
             captured.changed = -1;
             return captured;
@@ -181,15 +180,6 @@ capture_record_hypothesis_input(void* player, const client::PlayerState& owner,
     result.lower_body_yaw = read<float>(player, entity.offsets.field_a2a8247f);
     result.interval = entity.interval;
     result.record_flags = record.header.flags;
-    if ((result.record_flags & 8u) && owner.resolver_policy.settings.active()) {
-        for (const auto& cached : owner.resolver_policy.records) {
-            if (cached.tick == record.header.simulation_tick &&
-                cached.receive_tick == record.header.receive_tick) {
-                result.pre_flick_yaw = cached.pre_flick_yaw;
-                break;
-            }
-        }
-    }
     result.moving = read<std::uint8_t>(animation, 0x108);
     return result;
 }
@@ -275,42 +265,13 @@ bool capture_extrapolated_record(client::CommandFrame& frame, void* player, LagR
     const bool rebuild_pose = bool(bindings.rebuild_pose);
     auto captured = prepare_extrapolated_record(frame, player, destination, bindings, budget,
                                                rebuild_pose);
-    // Only a copy of the newest history record (never a fresh live capture,
-    // whose matrices are built below) can stand in for a failed forecast.
-    const bool copied_newest = captured.changed <= 0;
-    auto rebuilt_animation = captured.changed == 0 ? captured.owner.animation_rebuilt(0)
-                                                    : AnimationRebuildUsage{};
+    const auto rebuilt_animation = captured.changed == 0 ? captured.owner.animation_rebuilt(0)
+                                                          : AnimationRebuildUsage{};
     const auto source_tick = destination.header.simulation_tick;
-    // A forecast only makes sense inside one expected choke cycle. Past it the
-    // target has stopped sending (tick-shift charge / long hold), so it is
-    // still at its newest record on the server: hold that record instead of
-    // projecting a mover that is frozen (airborne forecasts overshoot most).
-    if (captured.changed == 0 && captured.ticks > 0) {
-        const auto limit = client::query_command_budget(budget);
-        if (captured.ticks > record_freshness_allowance(captured.owner.history, limit))
-            captured.ticks = captured.ticks <= limit ? 0 : captured.ticks;
-    }
     if (captured.ticks > 0)
         captured.changed = extrapolate_lag_record(player, captured.owner, destination,
                                                   captured.ticks, bindings.movement, movement,
                                                   rebuild_pose);
-    if (captured.changed < 0 && copied_newest && captured.owner.history.count &&
-        destination.header.simulation_tick == captured.owner.history.at(0).header.simulation_tick &&
-        record_geometry_valid(destination)) {
-        // A failed forecast (e.g. air strafe or a long choke) is not a reason
-        // to drop the target: shoot the un-extrapolated newest record while it
-        // is still inside one choke cycle of its arrival. Failed extrapolation
-        // leaves the destination untouched.
-        const auto& entity = bindings.preparation.entity;
-        const auto received = sample_receive_tick(entity.engine, entity.receive_interval);
-        const auto age = std::int64_t(received) - destination.header.receive_tick;
-        const auto limit = client::query_command_budget(budget);
-        if (age >= 0 && age <= held_record_allowance(captured.owner.history, limit)) {
-            captured.changed = 0;
-            captured.ticks = 0;
-            rebuilt_animation = captured.owner.animation_rebuilt(0);
-        }
-    }
     if (!finish_live_record_capture(captured, player, destination, output_flags, bindings, bones,
                                     rebuild_pose))
         return false;

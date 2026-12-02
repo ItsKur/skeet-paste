@@ -1,5 +1,4 @@
 #include "skeet/client/shutdown.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/misc/unload.hpp"
 #include "skeet/render/backend_container.hpp"
 #include "skeet/menu/startup_window.hpp"
@@ -56,7 +55,6 @@ void* ShutdownRuntime::finalize() { // 0x433C87F6
     release_cleanup_objects();
     destroy_gui();
     exit_callbacks.run();
-    rage::diagnostic_stop();
     MemoryRegion region{};
     (void)imports.query_memory(reinterpret_cast<void*>(~std::uintptr_t(0)),
                                reinterpret_cast<const void*>(&finalize_client), 0, &region,
@@ -85,7 +83,6 @@ void ShutdownRuntime::detach() { // 0x433EF91A
     release_cleanup_objects();
     destroy_gui();
     exit_callbacks.run();
-    rage::diagnostic_stop();
 }
 void bind_shutdown_runtime(ShutdownRuntime& runtime) noexcept {
     active_runtime = &runtime;

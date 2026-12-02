@@ -36,10 +36,8 @@ static std::int32_t extrapolate_record(void* player, client::PlayerState& histor
                                        const MovementExtrapolationLiveBindings* live, bool rebuild_pose) {
     if (ticks <= 0)
         return 0;
-    // Report failure instead of 0: a 0 result is read as "already current"
-    // and would publish the stale record as the present pose.
-    if (ticks > (rebuild_pose ? pose_extrapolation_limit(record.header) : 32))
-        return -1;
+    if (ticks > (rebuild_pose ? maximum_pose_extrapolation_ticks : 32))
+        return rebuild_pose ? -1 : 0;
     void* const original_state = read<void*>(player, bindings.offsets.animation_state);
     if (!original_state)
         return rebuild_pose ? -1 : 0;
@@ -65,12 +63,8 @@ static std::int32_t extrapolate_record(void* player, client::PlayerState& histor
         initialize_live_movement_simulation(
             simulation, player, movement_vector(seed.origin), movement_vector(seed.velocity),
             seed.player_flags, std::uint32_t(seed.simulation_tick) + 1u, live->capture);
-        // A crouch jump changes duck state mid-air; only demand an exact,
-        // settled duck on the ground where it changes the movement speed.
-        const bool seed_airborne = !(seed.player_flags & on_ground);
-        if (simulation.movement_type != 2 ||
-            (!seed_airborne && (simulation.duck_amount != seed.duck_amount || simulation.ducking)) ||
-            simulation.hull_maximum.z != seed.collision_max_z)
+        if (simulation.movement_type != 2 || simulation.duck_amount != seed.duck_amount ||
+            simulation.ducking || simulation.hull_maximum.z != seed.collision_max_z)
             return -1;
         fitted = fit_extrapolated_motion(history.history, simulation.rules, ticks);
         if (!fitted)
@@ -172,15 +166,10 @@ static std::int32_t extrapolate_record(void* player, client::PlayerState& histor
                 command.movement.forward_move = 0.0f;
                 if (!extrapolated_motion_command(simulation, *fitted, physics, command.movement,
                                                  movement_angles)) {
-                    // Air strafe acceleration the movement rules cannot reproduce:
-                    // coast this tick ballistically instead of dropping the target.
-                    if (simulation.player_flags & on_ground) {
-                        complete = false;
-                        break;
-                    }
-                    command.movement.forward_move = 0.0f;
-                } else
-                    command.angles[1] = movement_angles.yaw;
+                    complete = false;
+                    break;
+                }
+                command.angles[1] = movement_angles.yaw;
             }
             float* const clock = bindings.current_time;
             const float saved_time = *clock;
@@ -201,10 +190,7 @@ static std::int32_t extrapolate_record(void* player, client::PlayerState& histor
                  !std::isfinite(simulation.position.x) || !std::isfinite(simulation.position.y) ||
                  !std::isfinite(simulation.position.z) || !std::isfinite(simulation.velocity.x) ||
                  !std::isfinite(simulation.velocity.y) || !std::isfinite(simulation.velocity.z) ||
-                 // Landing (air -> ground) is ordinary ballistic motion; keep
-                 // simulating. Leaving the ground mid-forecast is unmodelled.
-                 ((before & on_ground) && !(simulation.player_flags & on_ground) &&
-                  i != ticks - 1))) {
+                 (((before ^ simulation.player_flags) & on_ground) && i != ticks - 1))) {
                 *clock = saved_time;
                 complete = false;
                 break;
@@ -263,8 +249,6 @@ static std::int32_t extrapolate_record(void* player, client::PlayerState& histor
                 record.header.field_00 = 0;
                 record.header.animation_yaw = yaw;
             } else {
-                // Simulation ticks are added to a receive tick directly: both
-                // clocks use the same interval global (4346A338) in the live entry.
                 record.header.receive_tick = add(record.header.receive_tick, ticks);
             }
             record.header.origin = {simulation.position.x, simulation.position.y, simulation.position.z};

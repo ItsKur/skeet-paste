@@ -1,7 +1,5 @@
 # Explicit source order preserves the existing archive and initialization order.
 target_sources(skeet_core PRIVATE
-  src/resolver_runtime/policy.cpp
-  src/resolver_runtime/database.cpp
   src/gui.cpp
   src/gui_layout.cpp
   src/scrollbar.cpp
@@ -217,7 +215,6 @@ target_sources(skeet_core PRIVATE
   src/resolver_runtime/environment_score.cpp
   src/resolver_runtime/environment_probe.cpp
   src/rage/point_penetration.cpp
-  src/rage/dormant_aim.cpp
   src/script/flags.cpp
   src/script/shutdown.cpp
   src/script/ui.cpp
@@ -587,7 +584,6 @@ target_sources(skeet_core PRIVATE
   src/rage/reset.cpp
   src/rage/spread_miss_log.cpp
   src/rage/shot_log.cpp
-  src/rage/peek_profile.cpp
   src/rage/jitter_log.cpp
   src/resolver_runtime/live_build.cpp
   src/script/command_owner.cpp

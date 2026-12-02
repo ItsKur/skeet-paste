@@ -76,9 +76,8 @@ struct BufferedShotRuntimeOwner::Data final : BufferedShotCommandSource {
         if (*storage.data().native_cell<std::int32_t*>(0x434757DCu) == 0)
             state.diagnostics.count = 0;
     }
-    void repair(BufferedShotCommandOwner& owner, CommandFrame& frame, void* player,
+    void repair(BufferedShotCommandStorage& state, CommandFrame& frame, void* player,
                 std::uint8_t send) override {
-        auto& state = owner.state;
         if (&state != &state_)
             throw std::invalid_argument(
                 "Buffered-shot source endpoint must use its canonical frame/diagnostic state");
@@ -132,7 +131,6 @@ struct BufferedShotRuntimeOwner::Data final : BufferedShotCommandSource {
             feedback.pending_shots(),
             reconstruction};
         BufferedShotCommandOwner current(state, bindings);
-        current.target_record_receive_ticks = owner.target_record_receive_ticks;
         repair_buffered_shot_commands(current, frame, player, send);
     }
 };

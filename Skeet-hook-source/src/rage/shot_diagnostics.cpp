@@ -101,22 +101,18 @@ struct PreparationFields {
 }
 
 void capture_shot_diagnostics(const client::CommandFrame& frame, void* local, void* target,
-                              std::int32_t record_receive_tick, const ShotDiagnosticBindings& b) {
+                              const ShotDiagnosticBindings& b) {
     //43329B33 reads43475968 once. This runs after the caller's real entity-list
     // lookup; a binding retains the pointer cell, never an earlier owner/view.
-    auto* owner = client::buffered_shot_command_owner(b.buffered_shot_owner);
-    if (!owner)
+    auto* diagnostics = client::buffered_shot_diagnostics(b.buffered_shot_owner);
+    if (!diagnostics)
         return;
-    auto& history = owner->state.diagnostics;
-    auto& record_receive_ticks = owner->target_record_receive_ticks;
+    auto& history = *diagnostics;
     const auto incremented = history.count + 1u;
     history.count = incremented < 6u ? incremented : 6u;
     if (history.count != 1u)
         std::memmove(history.entries.data() + 1, history.entries.data(),
                      std::size_t(history.count - 1u) * sizeof(ShotDiagnosticEntry));
-    std::copy_backward(record_receive_ticks.begin(), record_receive_ticks.begin() + history.count - 1,
-                       record_receive_ticks.begin() + history.count);
-    record_receive_ticks[0] = record_receive_tick;
     auto& entry = history.entries[0];
     std::memset(&entry, 0, sizeof entry);
     entry.clock = *b.clock;

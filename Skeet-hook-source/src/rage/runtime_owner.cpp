@@ -555,8 +555,7 @@ RuntimeOwner::Data::Frame::Frame(Data& d, client::CommandFrame& frame, void* pla
               {d.engine.variables.at(0x43467C3Cu), d.engine.variables.at(0x43467084u),
                d.engine.variables.at(0x43468C90u), d.history.teammates_are_enemies()},
               d.storage.data().native_cell<void**>(0x43475B90u),
-              trace_entities, &damage_context, &d.configuration.rage_settings().global.resolver,
-              &d.configuration.rage_settings().global.anti_aim_correction.value},
+              trace_entities, &damage_context},
       body_probe{d.scene.queries().movement(),
                  scanner.ballistics,
                  scanner.source,
@@ -626,8 +625,7 @@ RuntimeOwner::Data::Frame::Frame(Data& d, client::CommandFrame& frame, void* pla
           frame.weapon_id_d8 == 64
               ? read<float>(reinterpret_cast<const void*>(std::uintptr_t(frame.weapon_address)),
                             d.capture_owner.firing().offsets.next_secondary)
-              : frame.postpone_fire_1e4,
-          &d.capture_owner.budget()},
+              : frame.postpone_fire_1e4},
       post_angles{player,
                   firing_fields(d.storage),
                   d.storage.data().native_cell<void*>(0x4346A894u),

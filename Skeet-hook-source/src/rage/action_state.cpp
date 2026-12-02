@@ -104,7 +104,7 @@ bool accepts_point(const action_detail::Point& point, const client::CommandFrame
     for (std::size_t axis = 0; axis != 3; ++axis)
         extended[axis] = (direction[axis] * 120.0f + point.position[axis]) - frame.origin_dc[axis];
     const auto projection = intersect_scan_hitboxes({frame.origin_dc, extended}, geometry.primary,
-                                                    bindings.scan.box_clipper, requested_group);
+                                                    bindings.scan.box_clipper);
     if (!projection.found || geometry.primary[projection.hitbox].hitgroup != requested_group)
         return false;
     // Native publishes this projected intersection into its temporary trace;

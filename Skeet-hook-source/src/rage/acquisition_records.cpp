@@ -2,7 +2,6 @@
 #include "skeet/lagcomp/record_validity.hpp"
 #include "skeet/rage/preamble.hpp"
 #include "skeet/rage/feedback_owner.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/movement/extrapolation.hpp"
 #include <cstring>
@@ -31,31 +30,19 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
                                        std::span<const std::int32_t> ticks,
                                        const AcquisitionTargetSettings& settings,
                                        std::uint32_t initial_flags,
-                                       std::optional<std::int32_t> held,
                                        const AcquisitionRecordBindings& bindings) {
     auto& frame = *preamble.frame;
     auto* network = static_cast<std::byte*>(player) + 8;
     const auto start = state.evaluation_count;
-    const auto entity = engine::invoke<std::uint32_t>(network, 10);
-    const DiagnosticContext diagnostic_context(frame.command_number_ac, int(entity));
-    if (ticks.empty()) {
-        diagnostic("RAGE_SCAN_REJECT", false, "ent=%u reason=no_usable_record", entity);
-        return;
-    }
-    const bool has_forecast = cached.history.count &&
-                              ticks.front() > cached.history.at(0).header.simulation_tick;
-    const auto& rollback = cached.airborne_rollback;
-    const bool recovery_pose = rollback.boundary_receive_tick && cached.history.count == 1;
-    const auto limit = settings.record_limit() + unsigned(has_forecast);
     auto forecast = PoseForecastStatus::no_request;
     for (std::uint32_t age = 0; age < ticks.size(); ++age) {
         const auto ordinal = state.evaluation_count;
-        if (ordinal >= storage.candidates.size() || ordinal - start >= limit)
+        if (ordinal >= storage.candidates.size() || ordinal - start >= settings.record_limit())
             break;
         auto& candidate = storage.candidates[ordinal];
         auto& slot = storage.evaluations[ordinal];
         candidate.flags = 0;
-        candidate.entity_index = entity;
+        candidate.entity_index = engine::invoke<std::uint32_t>(network, 10);
         const auto health = engine::invoke<std::int32_t>(player, 122);
         PendingTargetDamage pending;
         const bool has_pending =
@@ -68,27 +55,24 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
         slot.body_disabler_reasons = 0;
         slot.ballistic_evaluations = 0;
         slot.extrapolated = false;
-        slot.held = held && ticks[age] == *held;
         slot.rebuild_usage = {};
         slot.forecast_status = forecast;
         slot.extrapolation_ticks = 0;
         slot.target_handle = *engine::invoke<const std::uint32_t*>(player, 2);
         slot.settings = settings;
         std::uint32_t output_flags = 0;
-        bool usable = recovery_pose;
+        bool usable = false;
         if (convar_nonzero(bindings.lag_compensation)) {
             const auto* current = bindings.players.get(candidate.entity_index);
-            usable = usable || target_history_is_usable(current->native, current->history, frame,
-                                                        candidate.entity_index, bindings.interval);
+            usable = target_history_is_usable(current->native, current->history, frame,
+                                              candidate.entity_index, bindings.interval);
         }
         if (!usable) {
             if (!lagcomp::capture_extrapolated_record(frame, player, slot.record, output_flags,
                                                       bindings.extrapolation, bindings.bone_runtime,
                                                       bindings.live_movement, bindings.live_budget,
-                                                      &slot.extrapolation_ticks, &slot.rebuild_usage)) {
-                diagnostic("RAGE_SCAN_REJECT", false, "ent=%u reason=no_usable_record", entity);
+                                                      &slot.extrapolation_ticks, &slot.rebuild_usage))
                 continue;
-            }
             slot.requested_tick = slot.record.header.simulation_tick;
             candidate.flags |= 4U;
             slot.source_record = reinterpret_cast<const lagcomp::LagRecord*>(
@@ -100,34 +84,22 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
             const auto handle = bindings.remembered_target_handle == -1
                                     ? 0x1FFFU
                                     : std::uint32_t(bindings.remembered_target_handle) & 0xFFFFU;
-            const bool forward_pose = cached.history.count &&
-                slot.requested_tick > cached.history.at(0).header.simulation_tick;
+            const bool forward_pose = bindings.history.extrapolation.rebuild_pose &&
+                cached.history.count && slot.requested_tick > cached.history.at(0).header.simulation_tick;
             if (forward_pose)
                 forecast = PoseForecastStatus::rejected;
-            if (recovery_pose || slot.held || (!forward_pose && !(frame.flags & 0x4000U) &&
-                              candidate.entity_index != handle))
+            if (!forward_pose && !(frame.flags & 0x4000U) && candidate.entity_index != handle)
                 options &= ~1U;
-            lagcomp::RecordSelectionFailure failure;
             if (!lagcomp::select_target_history_record(
                     frame, player, slot.requested_tick, options, slot.record, output_flags,
                     bindings.history, bindings.bone_runtime, bindings.live_movement,
                     bindings.live_budget, &slot.source_record, &slot.extrapolation_ticks,
-                    &slot.rebuild_usage, &failure)) {
-                diagnostic("RAGE_SCAN_REJECT", false,
-                           "ent=%u rec_sim=%d reason=%s", entity, slot.requested_tick,
-                           failure == lagcomp::RecordSelectionFailure::validation ? "record_validation"
-                           : failure == lagcomp::RecordSelectionFailure::forecast ? "forecast_rejected"
-                           : "no_usable_record");
+                    &slot.rebuild_usage)) {
                 slot.requested_tick = -1;
                 continue;
             }
-            if ((slot.held || (forward_pose && has_forecast && held)) &&
-                slot.record.header.simulation_tick != slot.requested_tick)
-                continue;
         }
-        if (!rollback.allows_record(slot.record.header.receive_tick))
-            continue;
-        if (recovery_pose || bindings.extrapolation.validate_record) {
+        if (bindings.extrapolation.validate_record) {
             const lagcomp::HistoryTickTiming timing{
                 bindings.history.current_time, field<float>(&frame, 0x198),
                 bindings.history.interpolation, bindings.interval,
@@ -137,19 +109,15 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
                 !lagcomp::record_geometry_valid(slot.record) ||
                 lagcomp::record_precedes_discontinuity(
                     bindings.players.get(candidate.entity_index)->history,
-                    slot.record.header.simulation_tick)) {
-                diagnostic("RAGE_SCAN_REJECT", false,
-                           "ent=%u rec_sim=%d reason=record_validation", entity,
-                           slot.record.header.simulation_tick);
+                    slot.record.header.simulation_tick))
                 continue;
-            }
         }
         slot.extrapolated = slot.extrapolation_ticks > 0;
         auto scan = slot.settings.scan_policy();
         TargetRecordPolicy policy{{scan.hitboxes, slot.record.header.flags, 0, scan.prefer_body},
                                   initial_flags,
                                   scan.additional_hypotheses};
-        if (!prepare_target_record_policy(policy, output_flags, ordinal - start,
+        if (!prepare_target_record_policy(policy, output_flags, age,
                                           std::uint8_t(bindings.body_disablers)))
             break;
         scan.hitboxes = policy.body.hitboxes;
@@ -169,8 +137,8 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
         candidate.weapon_priority_enabled = (slot.record.header.player_flags & 1U) != 0;
         candidate.target_state_flags = slot.record.header.flags;
         submit_acquisition_scan(storage, state, bindings.scanner, player, ordinal,
-                                policy.evaluation_flags, frame, bindings.settings_menu);
-        if (slot.extrapolated && has_forecast)
+                                policy.evaluation_flags, bindings.settings_menu);
+        if (slot.rebuild_usage.extrapolated_pose)
             forecast = PoseForecastStatus::submitted;
         slot.forecast_status = forecast;
         ++state.evaluation_count;

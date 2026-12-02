@@ -85,10 +85,8 @@ std::int32_t rage_minimum_damage(std::int32_t raw, std::int32_t health, std::uin
                                  float source_factor, std::int32_t source_limit) noexcept {
     if (raw >= 100)
         return add(health, add(raw, -100));
-    // A shot that kills must always qualify, so the requirement never exceeds the
-    // target's current health (the old health+5 cap rejected lethal body shots).
     if (raw != 0)
-        return std::max(1, std::min(raw, health));
+        return std::min(raw, add(health, 5));
     float candidate = float(std::max(10, add(health, 1))) * source_factor;
     if (!(flags & 4U))
         candidate *= 1.25f;
@@ -100,6 +98,6 @@ std::int32_t rage_minimum_damage(std::int32_t raw, std::int32_t health, std::uin
         const auto quartered = signed_word(std::uint32_t(health / shots) << 2);
         effective = std::min(effective, add(quartered / 3, 1));
     }
-    return std::max(1, std::min(effective, health));
+    return effective;
 }
 } // namespace skeet

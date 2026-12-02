@@ -1,6 +1,4 @@
 #include "skeet/rage/feedback_owner.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
-#include <cstdlib>
 #include "skeet/client/input_commands.hpp"
 #include "skeet/client/native_startup.hpp"
 #include "skeet/engine/interface_call.hpp"
@@ -174,12 +172,6 @@ public:
     explicit FeedbackOwner(const FeedbackOwnerBindings& b)
         : bindings(b), commands{b.state, b.last_outgoing_command, b.live.recording_enabled},
           entities{b.state, b.runtime, b.live}, recharge{b.state, b.last_outgoing_command} {
-        if (std::getenv("SKEET_DIAGNOSTICS") || std::getenv("SKEET_DIAG_VERBOSE")) {
-            diagnostic_start();
-            diagnostic_set_bulk_filter(std::getenv("SKEET_DIAG_VERBOSE") == nullptr);
-        }
-        diagnostic("SESSION", true, "build=windows-observational recording=%u raw_ack=ACK",
-                   unsigned(b.live.recording_enabled));
         b.lifecycle.append(this); //4347F719, primary pointer is still null
         b.commands.append(command_receiver, &commands); //4347F721, native+8
         b.entities.append_feedback(entity_receiver, entities); //4347F729, native+10
@@ -201,7 +193,6 @@ public:
         engine_client = b.engine_client;
         initialize_shot_log_settings(b.configuration, b.settings);
         b.state.pending.clear();
-        b.state.evidence.clear();
         b.state.events.has_pending_shots = false;
         constexpr char message[] = "Missed shot due to spread";
         static_assert(sizeof(message) == 26);
@@ -219,7 +210,6 @@ public:
         if (desired == impact_subscribed)
             return;
         impact_subscribed = desired;
-        diagnostic("SUBSCRIPTION", false, "kind=bullet_impact subscribed=%u", unsigned(desired));
         if (desired)
             bindings.events.add(impact);
         else
@@ -231,16 +221,12 @@ public:
         state.events.has_pending_shots = !state.pending.empty();
     }
     ~FeedbackOwner() { //complete433CDB60; permanent listener lifetime is external
-        for (const auto& record : bindings.state.pending)
-            diagnostic("RETIRE", false, "id=%u orig_cmd=%u cause=owner_destroy", record.words[5], record.words[1]);
-        diagnostic("RESET", true, "cause=owner_destroy pending=%zu", bindings.state.pending.size());
         toggle_impact(0);
         std::deque<ShotFireSnapshot>{}.swap(bindings.state.fire_snapshots);
         std::vector<events::ShotEvent>{}.swap(bindings.state.events.feedback);
         misc::destroy_native_encrypted_text(spread_message, bindings.lifecycle.memory);
         std::vector<ShotFeedbackRecord>{}.swap(bindings.state.pending);
         bindings.state.events.has_pending_shots = false;
-        diagnostic_stop();
     }
 };
 static_assert(sizeof(FeedbackOwner) <= 0x110);
@@ -276,7 +262,6 @@ void hurt_listener(void* object, events::GameEventReader& event,
                    events::EventPlayerIndices& players) {
     auto& owner = *static_cast<FeedbackOwner*>(object);
     owner.prepare_event();
-    const DiagnosticContext diagnostic_context(owner.bindings.last_outgoing_command, 0);
     events::player_hurt(owner.bindings.state.events, event, players);
 }
 void death_listener(void* object, events::GameEventReader& event,
@@ -306,12 +291,7 @@ FeedbackPacketOffsets feedback_packet_offsets(const engine::NativeOffsetStorage&
 }
 void reset_feedback_owner(FeedbackOwner& owner) noexcept {
     auto& state = owner.bindings.state;
-    for (const auto& record : state.pending)
-        diagnostic("RETIRE", false, "id=%u orig_cmd=%u cause=owner_reset", record.words[5], record.words[1]);
-    diagnostic("RESET", true, "cause=owner_reset pending=%zu snapshots=%zu events=%zu",
-               state.pending.size(), state.fire_snapshots.size(), state.events.feedback.size());
     state.pending.clear();
-    state.evidence.clear();
     state.events.feedback.clear();
     state.fire_snapshots.clear();
     state.events.has_pending_shots = false;
@@ -348,8 +328,6 @@ void capture_feedback_packet(FeedbackOwner& owner, const void* packet) {
     snapshot.marker =
         std::uint32_t(engine::invoke<std::int32_t>(owner.bindings.engine_client, 205));
     snapshot.origin = field<RageVector>(packet, b.offsets.origin);
-    diagnostic("SNAPSHOT", false, "marker=%u pending=%zu origin=%.6f,%.6f,%.6f",
-               snapshot.marker, state.pending.size(), snapshot.origin[0], snapshot.origin[1], snapshot.origin[2]);
     ShotFeedbackRecord* candidate = nullptr;
     std::uint32_t count = 0;
     for (auto& record : state.pending) {

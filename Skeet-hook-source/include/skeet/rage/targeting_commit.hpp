@@ -36,13 +36,10 @@ struct FinalHitchancePlan {
     std::uint32_t samples;
     std::uint32_t sample_stride;
     std::int32_t failure_budget;
-    // Early-accept: once this many votes hit, the remaining samples cannot push
-    // the fraction below the minimum. 0 disables early accept.
-    std::int32_t success_required = 0;
 };
 RageSpreadBasis final_target_spread_basis(const RageVector& point,
                                           const RageVector& origin) noexcept;
-// 4341BBC3..4341BC46; required votes are ceil(total*minimum) (exact threshold).
+// 4341BBC3..4341BC46; the required-vote conversion uses current MXCSR rounding.
 FinalHitchancePlan
 plan_final_hitchance(bool safe, float minimum_chance, std::uint32_t context_flags,
                      std::uint32_t entity_index,
@@ -50,10 +47,7 @@ plan_final_hitchance(bool safe, float minimum_chance, std::uint32_t context_flag
 FinalHitchancePlan plan_experimental_hitchance(float minimum_chance) noexcept;
 struct FinalHitchanceVotes {
     std::atomic<std::uint32_t> packed{0};
-    // 0 running, 1 stopped (cannot pass), 2 stopped (already passed).
     std::atomic<std::uint32_t> stopped{0};
-    // Copied from the plan before any sample runs; read-only for workers.
-    std::int32_t success_required = 0;
 };
 struct FinalHitchanceSample {
     void* weapon;
@@ -83,8 +77,6 @@ struct FinalHitchanceSample {
     const CompleteSpread* complete_spread = nullptr;
     const BallisticQuery* captured_bullet = nullptr;
     BallisticEntityInfo legacy_target{};
-    // Regular (non-safe) points are tested geometrically against `primary`.
-    bool geometric_regular = false;
 };
 // Complete433DF8A0 sample worker. Every evaluated sample constructs its weapon
 // query through the genuine virtual getters, then runs concrete ballistics.
@@ -93,8 +85,7 @@ void evaluate_final_hitchance_sample(BallisticEngine&, const FinalHitchanceSampl
                                      RageSpreadSample, std::int32_t failure_budget,
                                      FinalHitchanceVotes&, unsigned seed_ordinal = 0);
 // 4341C7ED..4341C852: validates the shared counters and publishes the fraction.
-// Both the boundary and worker cancellation use misses >= budget; workers also
-// stop early once hits reach the plan's success_required (stopped == 2).
+// The boundary budget comparison is >=, while worker cancellation uses >.
 RageHitchance final_hitchance_fraction(const FinalHitchanceVotes&,
                                        std::int32_t failure_budget) noexcept;
 RageHitchance evaluate_final_hitchance_inline(BallisticEngine&, const FinalHitchanceSample&,

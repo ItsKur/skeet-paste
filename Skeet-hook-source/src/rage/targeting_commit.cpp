@@ -1,8 +1,5 @@
-#include "targeting_pipeline_detail.hpp"
 #include "skeet/rage/targeting_commit.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/menu/misc_menu.hpp"
-#include "skeet/rage/peek_profile.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <cmath>
 #include <cstring>
@@ -169,14 +166,9 @@ plan_final_hitchance(bool safe, float minimum_chance, std::uint32_t context_flag
     const auto samples =
         (context_flags & 8U) || (previous_targets[index >> 5] & (1U << (index & 31U))) ? 32U : 64U;
     const auto total = std::int32_t(samples * (safe ? 3U : 1U));
-    // Exact vote threshold: hits/total >= minimum  <=>  hits >= ceil(total*minimum).
-    // The native round-to-nearest +2 budget kept sampling after a pass became
-    // impossible; misses >= total-required+1 is the exact rejection point.
-    const auto chance = std::isfinite(minimum_chance)
-                            ? minimum_number(maximum_number(minimum_chance, 0.0f), 1.0f)
-                            : 1.0f;
-    const auto required = std::int32_t(std::ceil(double(total) * double(chance)));
-    return {samples, 128U / samples, total - required + 1, std::max(1, required)};
+    const auto required = _mm_cvtss_si32(_mm_set_ss(float(total) * minimum_chance));
+    return {samples, 128U / samples,
+            rage_detail::signed_word(std::uint32_t(total) - std::uint32_t(required) + 2U)};
 }
 
 RageSpreadBasis final_target_spread_basis(const RageVector& point,
@@ -195,7 +187,7 @@ FinalHitchancePlan plan_experimental_hitchance(float minimum_chance) noexcept {
     // must round upward; early rejection is valid only when it is unreachable.
     constexpr unsigned samples = CompleteSpread::seed_count;
     const auto required = std::max(1, std::int32_t(std::ceil(double(minimum_chance) * samples)));
-    return {samples, 1, std::int32_t(samples) - required + 1, required};
+    return {samples, 1, std::int32_t(samples) - required + 1};
 }
 
 namespace {
@@ -242,8 +234,6 @@ bool complete_seed_hit(BallisticEngine& engine, const FinalHitchanceSample& inpu
                 filter.minimum_damage = 1;
                 trace_ballistic_bullet(engine, input.source, input.origin, hit.position, filter, query);
             }
-            if (query.trace.end != hit.position)
-                continue;
             // Retaining the starting armor for each pellet is a lower bound if
             // earlier pellets exhaust it. Never invent damage from an averaged ray.
             if (input.damage_model) {
@@ -269,14 +259,6 @@ bool complete_seed_hit(BallisticEngine& engine, const FinalHitchanceSample& inpu
                 return false;
     return true;
 }
-bool final_hitchance_passed(const FinalHitchanceVotes& votes, std::uint32_t packed) noexcept {
-    return votes.success_required > 0 &&
-           std::int32_t(packed & 0xffffU) >= votes.success_required;
-}
-void stop_final_hitchance(FinalHitchanceVotes& votes, std::uint32_t reason) noexcept {
-    std::uint32_t expected = 0;
-    votes.stopped.compare_exchange_strong(expected, reason, std::memory_order_relaxed);
-}
 unsigned seed_for_sample(const FinalHitchancePlan& plan, unsigned ordinal) {
     return plan.samples == CompleteSpread::seed_count
                ? ordinal : cached_spread_seed(ordinal * plan.sample_stride);
@@ -296,9 +278,7 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                                                    std::memory_order_relaxed) + (1u << 16) + unsigned(hit);
         const auto failures = (packed >> 16) - (packed & 0xffffU);
         if (failures >= unsigned(failure_budget))
-            stop_final_hitchance(votes, 1);
-        else if (final_hitchance_passed(votes, packed))
-            stop_final_hitchance(votes, 2);
+            votes.stopped.store(1, std::memory_order_relaxed);
         return;
     }
     RageVector direction;
@@ -318,38 +298,7 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
         distance = length(subtract(input.point, advance(input.origin, direction, projection)));
     std::uint32_t successes = 0;
     if (60.0f > distance) {
-        if (!input.safe && input.geometric_regular) {
-            // Regular points: resolve the hit against the selected record's
-            // hitboxes geometrically (as the scan and safe points do), then
-            // trace world/penetration damage up to that hit. The engine
-            // ClipRayToEntity path depended on the record being written into
-            // the live entity and registered by the engine, and scored zero
-            // on fully exposed targets when it was not.
-            const auto hit = intersect_damage_ray(input.origin, direction, query.range,
-                                                  input.primary, input.box_clipper);
-            if (hit.found) {
-                const auto damage = input.live_bindings
-                                        ? final_target_detail::trace_projected(
-                                              *input.live_bindings, engine, input, hit.position,
-                                              query)
-                                        : [&] {
-                                              auto filter = input.projected_filter;
-                                              filter.mask = filter.exit_mask = 0x600400bU;
-                                              filter.minimum_damage = 1.0f;
-                                              return trace_ballistic_bullet(
-                                                  engine, input.source, input.origin,
-                                                  hit.position, filter, query);
-                                          }();
-                if (damage > 0 && query.trace.end == hit.position) {
-                    const auto& target = input.legacy_target;
-                    const auto total = final_bullet_damage(query.damage, query.armor_ratio,
-                        std::bit_cast<std::int32_t>(query.reserved), query.weapon_id,
-                        hit.hitgroup, target.armor, target.helmet);
-                    if (total > 0 && total >= input.minimum_damage)
-                        successes = 1;
-                }
-            }
-        } else if (!input.safe) {
+        if (!input.safe) {
             auto filter = input.direction_filter;
             filter.preferred_entity = input.target;
             filter.mask = filter.exit_mask = 0x4600400bU;
@@ -426,10 +375,8 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                                               *input.live_bindings, engine, input, point, query)
                                         : trace_ballistic_bullet(engine, input.source, input.origin,
                                                                  point, filter, query);
-                const auto pellet_damage =
-                    _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
-                const auto total = rage_detail::signed_word(std::uint32_t(pellet_damage) * query.reserved);
-                if (damage <= 0 || total <= 0 || total < input.minimum_damage)
+                const auto scaled = _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
+                if (damage <= 0 || scaled < input.minimum_damage)
                     successes = 0;
             }
         }
@@ -437,12 +384,8 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
     const auto increment = successes | ((input.safe && !input.robust_safe ? 3U : 1U) << 16);
     const auto packed = votes.packed.fetch_add(increment, std::memory_order_relaxed) + increment;
     const auto failures = std::bit_cast<std::int32_t>(packed) >> 16;
-    // Same exact boundary as final_hitchance_fraction (budget = misses that
-    // make a pass impossible).
-    if (failures - std::int32_t(packed & 0xffffU) >= failure_budget)
-        stop_final_hitchance(votes, 1);
-    else if (final_hitchance_passed(votes, packed))
-        stop_final_hitchance(votes, 2);
+    if (failures - std::int32_t(packed & 0xffffU) > failure_budget)
+        votes.stopped.exchange(1, std::memory_order_relaxed);
 }
 
 RageHitchance final_hitchance_fraction(const FinalHitchanceVotes& votes,
@@ -450,39 +393,12 @@ RageHitchance final_hitchance_fraction(const FinalHitchanceVotes& votes,
     const auto packed = votes.packed.load(std::memory_order_relaxed);
     auto hits = packed & 0xffffU;
     auto count = std::bit_cast<std::int32_t>(packed) >> 16;
-    const auto stopped = votes.stopped.load(std::memory_order_relaxed);
-    if (stopped == 2 && count > 0) {
-        // Early accept: hits >= ceil(total*minimum) and count <= total, so the
-        // observed fraction hits/count is >= hits/total >= minimum.
-        return {hits, float(hits) / float(count)};
-    }
-    if (count - std::int32_t(hits) >= failure_budget || stopped) {
+    if (count - std::int32_t(hits) >= failure_budget ||
+        votes.stopped.load(std::memory_order_relaxed)) {
         hits = 0;
         count = 0;
     }
     return {hits, count ? float(hits) / float(count) : 0.0f};
-}
-
-namespace {
-void log_rejected_votes(const FinalHitchanceSample& input, const FinalHitchancePlan& plan,
-                         const FinalHitchanceVotes& votes) {
-    if (!diagnostic_active() || votes.stopped.load(std::memory_order_relaxed) != 1)
-        return;
-    const auto packed = votes.packed.load(std::memory_order_relaxed);
-    diagnostic("FINAL_HC_RAW", false,
-               "target_address=%08X raw_hits=%u raw_votes=%u required=%d failure_budget=%d "
-               "samples=%u safe=%d geometric_regular=%d primary_boxes=%u "
-               "hypothesis_boxes=%u/%u/%u min_dmg=%d hitgroup=%d "
-               "eye=%.3f,%.3f,%.3f point=%.3f,%.3f,%.3f dz_eye=%.3f "
-               "direction=%.6f,%.6f,%.6f",
-               input.target, packed & 0xffffU, packed >> 16, votes.success_required,
-               plan.failure_budget, plan.samples, int(input.safe), int(input.geometric_regular),
-               unsigned(input.primary.size()), unsigned(input.hypotheses[0].size()),
-               unsigned(input.hypotheses[1].size()), unsigned(input.hypotheses[2].size()),
-               input.minimum_damage, input.hitgroup, input.origin[0], input.origin[1], input.origin[2],
-               input.point[0], input.point[1], input.point[2], input.point[2] - input.origin[2],
-               input.basis.center[0], input.basis.center[1], input.basis.center[2]);
-}
 }
 
 RageHitchance evaluate_final_hitchance_inline(BallisticEngine& engine,
@@ -490,7 +406,6 @@ RageHitchance evaluate_final_hitchance_inline(BallisticEngine& engine,
                                               std::span<const RageSpreadSample, 128> samples,
                                               const FinalHitchancePlan& plan) {
     FinalHitchanceVotes votes;
-    votes.success_required = plan.success_required;
     if (plan.samples != CompleteSpread::seed_count && plan.samples * plan.sample_stride > samples.size())
         return {};
     if (!input.complete_spread && plan.samples == CompleteSpread::seed_count)
@@ -507,7 +422,6 @@ RageHitchance evaluate_final_hitchance_inline(BallisticEngine& engine,
                                         input.complete_spread ? RageSpreadSample{} : samples[i * plan.sample_stride],
                                         plan.failure_budget, votes,
                                         input.complete_spread ? seed_for_sample(plan, unsigned(i)) : 0);
-    log_rejected_votes(input, plan, votes);
     return final_hitchance_fraction(votes, plan.failure_budget);
 }
 
@@ -546,7 +460,6 @@ RageHitchance evaluate_final_hitchance_parallel(BallisticEngine& engine,
     if (identical_seed_rays(input.complete_spread))
         return evaluate_final_hitchance_inline(engine, input, samples, plan);
     FinalHitchanceVotes votes;
-    votes.success_required = plan.success_required;
     if ((plan.samples != CompleteSpread::seed_count && plan.samples * plan.sample_stride > samples.size()) ||
         (plan.samples == CompleteSpread::seed_count && !input.complete_spread))
         return {};
@@ -564,7 +477,6 @@ RageHitchance evaluate_final_hitchance_parallel(BallisticEngine& engine,
         throw std::bad_alloc();
     jobs.dispatch_eight(*task, items.data(), plan.samples);
     engine::release_job(*task);
-    log_rejected_votes(input, plan, votes);
     return final_hitchance_fraction(votes, plan.failure_budget);
 }
 
@@ -596,10 +508,8 @@ bool final_target_detail::requests_body_aim(const FinalHitchanceFailure& state,
     if (request_body) {
         const auto delta = frame ? std::bit_cast<float>(frame->field_108) - frame->inaccuracy_c4
                                  : state.current - state.baseline;
-        const auto reference = frame ? frame->inaccuracy_c4 : state.baseline;
-        const auto tolerance = maximum_number(0.0001f, std::fabs(reference) * 0.05f);
         const auto damage = _mm_cvttss_si32(_mm_set_ss(float(state.point_damage) * 0.3125f + 0.5f));
-        return delta >= 0.0f && tolerance > delta && damage >= state.minimum_damage;
+        return delta >= 0.0f && 0.0001f > delta && damage >= state.minimum_damage;
     }
     return false;
 }
@@ -612,60 +522,36 @@ void apply_final_hitchance_failure(FinalHitchanceFailure& state) {
 }
 
 namespace {
-#define SKEET_FINAL_HC_REJECT(path)     final_hc_log(path, candidate, context, minimum_damage, minimum_chance, 0, 0, false, false)
-void final_hc_log(const char* path, const TargetCandidate& candidate,
-                  const FinalHitchanceContext& context, std::int32_t minimum_damage,
-                  float minimum_chance, std::uint32_t hits, float fraction, bool safe,
-                  bool precise) noexcept {
-    if (!diagnostic_active())
-        return;
-    diagnostic("FINAL_HC_REJECT", false,
-               "path=%s ent=%u hp=%d dmg=%d hitgroup=%d pt_flags=%08X min_dmg=%d "
-               "min_chance=%.3f hits=%u fraction=%.3f safe=%d precise=%d full_seed=%d "
-               "inaccuracy=%.6f spread=%.6f ctx_flags=%08X weapon_flags=%08X teammates=%d/%d",
-               path, candidate.entity_index, candidate.health, candidate.primary.damage,
-               candidate.primary.hitgroup, candidate.primary.flags, minimum_damage,
-               minimum_chance, hits, fraction, int(safe), int(precise),
-               int(context.full_seed_hitchance), context.inaccuracy, context.spread,
-               context.context_flags, context.weapon_flags, int(context.check_teammates),
-               int(context.teammates_are_enemies));
-}
 bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
                                     const TargetCandidate& candidate,
                                     const lagcomp::LagRecord& record, std::int32_t minimum_damage,
                                     float minimum_chance, float& chance,
                                     final_target_detail::Producer* producer) {
-    SKEET_PROFILE_SCOPE(final_hitchance);
     const bool precise_damage = context.damage_context && context.damage_context->enabled;
     const bool precise_samples = precise_damage || context.full_seed_hitchance;
     if (precise_samples &&
         (!std::isfinite(minimum_chance) || minimum_chance < 0 || minimum_chance > 1)) {
         chance = 0;
-        SKEET_FINAL_HC_REJECT("bad_minimum");
         return false;
     }
     if ((context.weapon_flags & 0x4000U) && !precise_samples) {
         chance = 1.0f;
         return true;
     }
-    if (!context.target_player) {
-        SKEET_FINAL_HC_REJECT("no_target_player");
+    if (!context.target_player)
         return false;
-    }
     auto bullet = prepare_target_bullet(context.weapon, context.weapon_item_offset,
                                         context.allow_penetration);
     BulletDamageModel model;
     BallisticEntityInfo legacy_target{};
     if (precise_samples && (!context.complete_spread || !context.complete_spread->valid)) {
         chance = 0;
-        SKEET_FINAL_HC_REJECT("spread_invalid");
         return false;
     }
     if (precise_damage) {
         model = capture_damage_model(context.ballistics, context.target, *context.damage_context, bullet);
         if (!model.valid) {
             chance = 0;
-            SKEET_FINAL_HC_REJECT("damage_model_invalid");
             return false;
         }
     } else if (precise_samples)
@@ -703,7 +589,6 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
                 }
                 if (teammate) {
                     chance = 0;
-                    SKEET_FINAL_HC_REJECT("teammate_in_line");
                     return false;
                 }
             }
@@ -715,7 +600,6 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
                        context.local_hitboxes[std::size_t(candidate.primary.hitbox)].radius > 0.0f;
     if (producer && !producer->selected_descriptor) {
         chance = 0;
-        SKEET_FINAL_HC_REJECT("no_descriptor");
         return false;
     }
     const auto plan = context.full_seed_hitchance
@@ -768,18 +652,6 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
                                                                 context.trigonometry);
             hypotheses[i] = geometry[i];
         }
-    } else if (!precise_samples) {
-        primary_geometry = producer ? final_target_detail::hitbox_geometry(context, *producer, record.matrices)
-                                    : prepare_rage_scan_hitboxes(context.local_hitboxes, record.matrices,
-                                                                 context.trigonometry);
-        if (primary_geometry.empty()) {
-            // No model geometry: fall back to the engine hit on the applied record.
-            if (producer)
-                final_target_detail::apply_record(context, *producer, scope, record);
-            else
-                scope.apply(record, context.hitbox_bones, context.current_bone_counter);
-        } else
-            legacy_target = context.ballistics.entity_info(context.target);
     } else {
         if (producer)
             final_target_detail::apply_record(context, *producer, scope, record);
@@ -813,8 +685,7 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
                                precise_samples && safe,
                                precise_damage ? &model : nullptr, primary_geometry,
                                precise_samples ? context.complete_spread : nullptr,
-                               precise_samples ? &bullet : nullptr, legacy_target,
-                               !safe && !precise_samples && !primary_geometry.empty()};
+                               precise_samples ? &bullet : nullptr, legacy_target};
     const auto result =
         context.settings_menu.multithreading
             ? evaluate_final_hitchance_parallel(context.ballistics, input, context.samples, plan,
@@ -823,8 +694,6 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
     chance = result.fraction;
     const bool accepted = !(minimum_chance > chance) && (!precise_samples || result.hits > 0);
     if (!accepted) {
-        final_hc_log("votes", candidate, context, minimum_damage, minimum_chance, result.hits,
-                     result.fraction, safe, precise_samples);
         FinalHitchanceFailure failure{context.context_flags, context.weapon_flags,
                                       context.weapon,        candidate.primary.hitgroup,
                                       context.velocity,      context.baseline,
@@ -859,22 +728,47 @@ TargetShotChoice select_target_for_shot(TargetBatch& batch,
                                         std::uint32_t context_flags, std::uint32_t weapon_flags,
                                         std::int32_t weapon_id, float chance_floor,
                                         float point_penalty) {
+    if (!batch.count)
+        return {};
     const auto* context = evaluations.empty() ? nullptr : evaluations.front().context;
     const bool experimental = context && (context->full_seed_hitchance ||
         (context->damage_context && context->damage_context->enabled));
-    const bool final_check = (context_flags & 0x10U) != 0;
-    const bool revolver_shortcut =
-        !experimental && final_check && weapon_id == 64 && (weapon_flags & 0x40U);
-    return targeting_detail::select_ranked_point(
-        batch, experimental || final_check, revolver_shortcut, (weapon_flags & 0x400U) != 0,
-        chance_floor, point_penalty,
-        [&](const TargetCandidate& trial, const TargetCandidate&, std::size_t ordinal,
-            float& chance) {
-            const auto& evaluation = evaluations[ordinal];
-            return evaluate_target_hitchance(*evaluation.context, trial, *evaluation.record,
-                                             evaluation.minimum_damage,
-                                             evaluation.minimum_chance, chance);
-        });
+    if (!experimental && (context_flags & 0x10U) && weapon_id == 64 && (weapon_flags & 0x40U)) {
+        batch.candidates[0]->primary.chance = 1.0f;
+        return {batch.candidates[0], 0};
+    }
+    for (std::size_t i = 0; i != batch.count; ++i) {
+        auto& candidate = *batch.candidates[i];
+        float chance = 1.0f;
+        if (experimental || (context_flags & 0x10U)) {
+            const auto& evaluation = evaluations[i];
+            const auto evaluate = [&] {
+                return evaluate_target_hitchance(*evaluation.context, candidate, *evaluation.record,
+                                                 evaluation.minimum_damage,
+                                                 evaluation.minimum_chance, chance);
+            };
+            if (!evaluate()) {
+                if (!(weapon_flags & 0x400U) || !(candidate.flags & 8U))
+                    continue;
+                candidate.flags &= ~8U;
+                candidate.primary = candidate.alternate_first;
+                if (!evaluate()) {
+                    if (!(candidate.flags & 0x10U))
+                        continue;
+                    candidate.flags &= ~0x10U;
+                    candidate.primary = candidate.alternate_second;
+                    if (!evaluate())
+                        continue;
+                }
+            }
+        }
+        const auto effective = (candidate.primary.flags & 0x20U) ? chance * point_penalty : chance;
+        if (!(chance_floor >= effective)) {
+            candidate.primary.chance = chance;
+            return {&candidate, i};
+        }
+    }
+    return {};
 }
 
 MovementAngles target_aim_angles(const RageVector& point, const RageVector& origin,

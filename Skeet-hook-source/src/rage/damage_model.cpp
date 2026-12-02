@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <optional>
 
 namespace skeet::rage {
 namespace {
@@ -118,13 +117,8 @@ BulletDamageModel capture_damage_model(BallisticEngine& engine, BallisticEntity 
 }
 DamageIntersection intersect_damage_ray(const RageVector& origin, const RageVector& direction,
                                          float range, std::span<const RageScanHitbox> hitboxes,
-                                         const RageBoxClipper& clipper,
-                                         std::optional<std::int32_t> priority_hitgroup,
-                                         float priority_epsilon) {
+                                         const RageBoxClipper& clipper) {
     DamageIntersection result;
-    DamageIntersection priority_result;
-    bool has_priority = false;
-    float priority_fraction = 1.0f;
     if (!std::isfinite(range) || range <= 0)
         return result;
     for (unsigned i = 0; i < 3; ++i)
@@ -145,34 +139,22 @@ DamageIntersection intersect_damage_ray(const RageVector& origin, const RageVect
         result.hitbox = int(i); result.hitgroup = box.hitgroup; result.found = true;
         for (unsigned axis = 0; axis < 3; ++axis)
             result.position[axis] = origin[axis] + ray.delta[axis] * nearest;
-        if (priority_hitgroup && box.hitgroup == *priority_hitgroup) {
-            priority_result = result;
-            priority_fraction = nearest;
-            has_priority = true;
-        }
     }
-    // priority_epsilon is in world units; fractions are relative to `range`.
-    const auto fraction_epsilon = range > 1.0f ? priority_epsilon / range : 0.0f;
-    if (has_priority && priority_fraction <= nearest + fraction_epsilon)
-        return priority_result;
     return result;
 }
 DamageRayResult trace_damage_ray(BallisticEngine& engine, BallisticEntity source,
                                   const RageVector& origin, const RageVector& direction,
                                   std::span<const RageScanHitbox> geometry,
                                   const RageBoxClipper& clipper, const BallisticFilter& filter,
-                                  BallisticQuery bullet, const BulletDamageModel& model,
-                                  std::optional<std::int32_t> priority_hitgroup) {
+                                  BallisticQuery bullet, const BulletDamageModel& model) {
     DamageRayResult result;
     if (!model.valid)
         return result;
-    result.hit = intersect_damage_ray(origin, direction, bullet.range, geometry, clipper,
-                                      priority_hitgroup);
+    result.hit = intersect_damage_ray(origin, direction, bullet.range, geometry, clipper);
     if (!result.hit.found)
         return result;
     trace_ballistic_bullet(engine, source, origin, result.hit.position, filter, bullet);
-    if (bullet.trace.end == result.hit.position)
-        result.health_damage = bullet_health_damage(bullet.damage, result.hit.hitgroup, model);
+    result.health_damage = bullet_health_damage(bullet.damage, result.hit.hitgroup, model);
     result.flags = bullet.flags;
     return result;
 }

@@ -2,8 +2,6 @@
 #include "skeet/config.hpp"
 #include "skeet/movement_config.hpp"
 #include "experimental_switch.hpp"
-#include "skeet/resolver_runtime/policy.hpp"
-#include "skeet/rage/dormant_aim.hpp"
 
 namespace skeet::rage {
 inline constexpr std::uint32_t experimental_rage_hash = 0xDCE86521u;
@@ -83,16 +81,6 @@ struct GlobalSettings {
     ExperimentalSwitch experimental(ExperimentalRageOption option) const noexcept {
         return {&experimental_options[std::size_t(option)].value, &experimental_rage.value};
     }
-    resolver_runtime::ResolverSettings resolver;
-    // Native additions (not in skeet): dormant aimbot.
-    BooleanConfig dormant_aimbot{
-        {{nullptr, nullptr, dormant_aimbot_hash}, 1, ConfigType::boolean, 0}, 0};
-    HotkeyConfig dormant_aimbot_key{
-        {{nullptr, nullptr, dormant_aimbot_key_hash}, 8, ConfigType::hotkey, 0}, {}};
-    BooleanConfig dormant_logs{
-        {{nullptr, nullptr, dormant_logs_hash}, 1, ConfigType::boolean, 0}, 0};
-    BooleanConfig dormant_indicator{
-        {{nullptr, nullptr, dormant_indicator_hash}, 1, ConfigType::boolean, 0}, 0};
 };
 
 // Configuration subset of owner 0x434803BC. Its visualization descriptors

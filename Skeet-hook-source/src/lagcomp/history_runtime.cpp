@@ -6,11 +6,8 @@
 #include "skeet/lagcomp/receive_timing.hpp"
 #include "skeet/anti_aim/body_yaw.hpp"
 #include "skeet/resolver_runtime/build_validation.hpp"
-#include "skeet/resolver_runtime/record_policy.hpp"
 #include "skeet/animation/record_pose_scope.hpp"
 #include "skeet/menu/misc_menu.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
-#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <xmmintrin.h>
@@ -147,11 +144,10 @@ bool HistoryRecordingRuntime::hypotheses_enabled(void* player) const {
 void HistoryRecordingRuntime::build_live_hypotheses(void* player, client::PlayerState& owner,
                                                     float fraction, LagRecord& record) {
     const auto& b = bindings_;
-    const bool strict = b.configuration.reworked() ||
-                        (*b.configuration.resolver_enabled && owner.resolver_policy.settings.active());
-    auto input = capture_record_hypothesis_input(player, owner, record, b.entity, strict);
+    auto input = capture_record_hypothesis_input(player, owner, record, b.entity,
+                                                  b.configuration.reworked());
     input.speed_fraction = fraction;
-    resolver_runtime::build_hypotheses(record, input, player, b.bones, strict);
+    resolver_runtime::build_hypotheses(record, input, player, b.bones, b.configuration.reworked());
 }
 void HistoryRecordingRuntime::build_record(client::PlayerState& owner, void* player,
                                            const float& fraction, LagRecord& record,
@@ -164,8 +160,7 @@ void HistoryRecordingRuntime::build_record(client::PlayerState& owner, void* pla
     } else
         engine::invoke<const Vector*>(player, 11);
     const bool rebuild = b.configuration.reworked();
-    const bool strict_policy = *b.configuration.resolver_enabled && owner.resolver_policy.settings.active();
-    if (rebuild || strict_policy)
+    if (rebuild)
         record.header.flags &= ~(4u | 0x80u);
     std::int32_t count;
     if (rebuild) {
@@ -175,7 +170,7 @@ void HistoryRecordingRuntime::build_record(client::PlayerState& owner, void* pla
     } else
         count = b.bones.build_resolver_hitbox_matrices(player, record.header.animation_yaw,
                                                        record.matrices);
-    const bool complete = count > 0 && (!(rebuild || strict_policy) ||
+    const bool complete = count > 0 && (!rebuild ||
                           resolver_runtime::complete_hitbox_matrices(count, record.matrices));
     if (complete)
         record.header.flags |= 4u;
@@ -192,18 +187,6 @@ void HistoryRecordingRuntime::build_record(client::PlayerState& owner, void* pla
     }
     if (hypotheses_enabled(player))
         build_live_hypotheses(player, owner, fraction, record);
-    auto& policy = owner.resolver_policy;
-    if (strict_policy) {
-        for (unsigned age = 0; age < policy.records.size(); ++age) {
-            auto& cached = policy.records[(policy.next_record + policy.records.size() - 1 - age) % policy.records.size()];
-            if (cached.tick != record.header.simulation_tick || cached.receive_tick != record.header.receive_tick) continue;
-            resolver_runtime::apply_record_decision(cached, record);
-            if (policy.observation.tick == cached.tick &&
-                policy.observation.receive_tick == cached.receive_tick)
-                policy.decision = cached.decision;
-            break;
-        }
-    }
     if (deferred) {
         const auto offset = b.bones.fields.entity_flags_83a6cf2b;
         write(player, offset, read<std::uint32_t>(player, offset) & ~8u);
@@ -214,12 +197,6 @@ void HistoryRecordingRuntime::publish_record(client::PlayerState& owner, void* p
                                              bool enemy, bool forced_yaw, bool changed, std::uint32_t flags,
                                              float fraction, bool animation_rebuilt, HistoryJobQueue& queue) {
     const auto& b = bindings_;
-    const auto& rollback = owner.airborne_rollback;
-    if (active && enemy && rollback.boundary_receive_tick && !owner.history.count &&
-        !rollback.allows_recovery_pose(
-            time_to_tick(read<float>(player, b.entity.offsets.simulation_time), b.entity.interval),
-            frame.receive_tick))
-        return;
     auto state = owner.recording_state();
     const auto slot =
         prepare_history_capture(state, b.records, active, !enemy, frame.ticks.last, changed);
@@ -231,21 +208,6 @@ void HistoryRecordingRuntime::publish_record(client::PlayerState& owner, void* p
     if (record) {
         LastLayerRestore layer(player, b.entity.offsets);
         b.entity.capture_record(*record, player, b.players);
-        auto& policy = owner.resolver_policy;
-        if (frame.ticks.count > 0 && policy.next_record &&
-            policy.observation.tick == record->header.simulation_tick &&
-            policy.observation.receive_tick != record->header.receive_tick) {
-            auto& decision = policy.records[(policy.next_record + policy.records.size() - 1) % policy.records.size()];
-            if (decision.tick == policy.observation.tick &&
-                decision.receive_tick == policy.observation.receive_tick &&
-                std::none_of(policy.records.begin(), policy.records.end(), [&](const auto& cached) {
-                    return cached.tick == decision.tick &&
-                           cached.receive_tick == record->header.receive_tick;
-                })) {
-                decision.receive_tick = record->header.receive_tick;
-                policy.observation.receive_tick = decision.receive_tick;
-            }
-        }
         if (fallback)
             owner.fallback_animation_rebuilt = {false, animation_rebuilt};
         else
@@ -316,26 +278,12 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
             std::to_integer<unsigned>(information[0x13D]) ||
             engine::invoke<bool>(static_cast<std::byte*>(player) + 8, 9)) {
             clear_packets(owner);
-            owner.airborne_rollback = {};
             continue;
         }
-        const auto previous_raw_tick = owner.airborne_rollback.raw_simulation_tick;
         auto frame = prepare_cached_history_frame(owner, b.records, player, index == local_index,
                                                   entity, b.prelude);
         if (!frame.ready)
             continue;
-        if (frame.airborne_rollback) {
-            rage::diagnostic("AIRBORNE_ROLLBACK", false,
-                             "target=%d previous_sim=%d raw_sim=%d recv_tick=%d discarded=%u",
-                             index, previous_raw_tick, owner.airborne_rollback.raw_simulation_tick,
-                             frame.receive_tick, owner.history.count);
-            clear_history_records(owner.history, b.records);
-            owner.publish_history();
-            owner.fallback.header.receive_tick = -1;
-            owner.fallback_animation_rebuilt = {};
-            owner.jitter = {};
-            clear_packets(owner);
-        }
         const auto max_yaw = maximum_yaw(frame.animation_state);
         const auto old_index = owner.native.resolver_index;
         auto receive = sample_receive_tick(entity.engine, entity.receive_interval);
@@ -458,8 +406,6 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                                b.velocity.reconstruction.fields.player_flags);
         if (index == local_index) {
             clear_history_records(owner.history, b.records);
-            if (owner.resolver_policy.entity)
-                resolver_runtime::reset_policy(owner.resolver_policy);
             owner.publish_history();
             continue;
         }

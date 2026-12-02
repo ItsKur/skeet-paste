@@ -46,12 +46,6 @@ public:
 // Persistent fields of the RAGE gameplay subobject, whose address is the
 // configuration owner+8. Acquisition and firing use these same references.
 struct PreambleState {
-    struct Hold {
-        const char* reason = nullptr;
-        std::uint32_t target = 0;
-        std::uint32_t commands = 0;
-        std::int32_t last_command = 0;
-    };
     std::uint32_t flags = 0; // +170
     std::uint32_t weapon_flags = 0; // +174; separate retained owner
     std::array<std::uint32_t, 3> completed{}; // +1AC
@@ -62,7 +56,6 @@ struct PreambleState {
     std::uint32_t frame_first = 0; // +1514
     std::int32_t frame_count = 0; // +1518
     std::array<client::CommandFrame, 16> frames; // +151C
-    Hold hold;
 };
 struct PreambleOffsets {
     std::ptrdiff_t weapon_reload_guard; // decoder B8969256

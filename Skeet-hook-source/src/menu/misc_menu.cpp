@@ -4,36 +4,12 @@
 #include "skeet/misc/quick_switch.hpp"
 #include "skeet/misc/reveal_ranks.hpp"
 #include "skeet/misc/restriction_tests.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include "config_binding.hpp"
 #include <algorithm>
 
 namespace skeet::ui {
 using namespace menu_detail;
 namespace {
-class RestrictionTestComboBox final : public ComboBox {
-public:
-    using ComboBox::ComboBox;
-    void value_changed() override {
-        ComboBox::value_changed();
-        log_selection();
-    }
-    void config_loaded() override {
-        ComboBox::config_loaded();
-        log_selection();
-    }
-private:
-    void log_selection() {
-        const auto mode = value ? *value : 0;
-        if (mode && !rage::diagnostic_active()) {
-            rage::diagnostic_start("skeet-restriction-tests.log");
-            rage::diagnostic_set_bulk_filter(true);
-        }
-        rage::diagnostic("RESTRICTION_SELECT", true,
-                         "mode=%u test=%s server_result=not_measured", mode,
-                         misc::restriction_test_name(static_cast<int>(mode)));
-    }
-};
 constexpr Requirement required[] = {
     {0xFC225A4F, ConfigType::integer}, {0xCA80F9ED, ConfigType::integer},
     {0x7A5909EE, ConfigType::boolean}, {0xA7C81D9B, ConfigType::integer},
@@ -94,7 +70,7 @@ MiscellaneousMenu::MiscellaneousMenu(Tab& tab, ConfigRegistries& settings,
         dependencies_[index] = {&target, source.tied.next};
         source.tied.next = &dependencies_[index];
     };
-    auto& restriction_test = add<RestrictionTestComboBox>(
+    auto& restriction_test = add<ComboBox>(
         category_, misc::restriction_test_hash, u"Restriction test",
         value<IntegerConfig>(settings, misc::restriction_test_hash), false, identities);
     restriction_test.set_options(std::vector<ComboBoxOption>{

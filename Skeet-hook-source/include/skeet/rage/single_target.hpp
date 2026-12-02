@@ -53,7 +53,6 @@ void prepare_acquisition_target_settings(const client::CommandFrame&, void* targ
 struct AcquisitionTargetTicks {
     std::vector<std::int32_t> values;
     std::uint32_t descriptor_flags = 0;
-    std::optional<std::int32_t> held;
 };
 // Shared5154B..51824 /54011..5430E. A nonempty priority list receives flag4
 // and descending native qsort order. Fallbacks retain flag0 and may set DD.

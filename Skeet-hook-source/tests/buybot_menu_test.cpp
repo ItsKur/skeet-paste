@@ -2,7 +2,6 @@
 #include "skeet/misc/runtime.hpp"
 #include "skeet/misc/config.hpp"
 #include "skeet/misc/restriction_tests.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include <cstdio>
 #include <cstdlib>
 using namespace skeet;

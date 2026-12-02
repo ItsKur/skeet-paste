@@ -34,12 +34,6 @@ void initialize_global_settings(ConfigRegistries& r, GlobalSettings& c) noexcept
         const auto i = std::size_t(option);
         initialize_boolean_config(d, c.experimental_options[i], experimental_rage_option_hashes[i]);
     }
-    resolver_runtime::register_settings(r, c.resolver);
-    initialize_boolean_config(d, c.dormant_aimbot, dormant_aimbot_hash);
-    initialize_hotkey_config(r, c.dormant_aimbot_key, dormant_aimbot_key_hash, 0x1B,
-                             HotkeyMode::always);
-    initialize_boolean_config(d, c.dormant_logs, dormant_logs_hash);
-    initialize_boolean_config(d, c.dormant_indicator, dormant_indicator_hash);
 }
 void initialize_aimbot_settings(ConfigRegistries& r, AimbotSettings& c) noexcept {
     auto& d = r.descriptors;

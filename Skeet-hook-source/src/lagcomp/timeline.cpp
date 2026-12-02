@@ -1,5 +1,4 @@
 #include "skeet/lagcomp/timeline.hpp"
-#include "skeet/lagcomp/receive_timing.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <bit>
 
@@ -82,7 +81,8 @@ std::int32_t estimate_missing_ticks(const LagTimeline& timeline, const MissingTi
         const auto latest_gap =
             cap(sub(timeline.at(0).header.simulation_tick, timeline.at(1).header.simulation_tick),
                 timing.prediction_limit);
-        const auto receive_tick = sample_receive_tick(timing.engine, timing.receive_interval);
+        const float received = engine::invoke<float>(timing.engine, 14);
+        const auto receive_tick = receive_time_to_tick(received, timing.receive_interval);
         const auto arrival_gap = cap(add(sub(receive_tick, timeline.at(0).header.receive_tick), 1),
                                      timing.prediction_limit);
         if (count < 10)

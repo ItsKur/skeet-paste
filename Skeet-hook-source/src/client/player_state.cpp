@@ -7,9 +7,7 @@
 namespace skeet::client {
 PlayerState::PlayerState(NativePlayerStateLayout& data)
     : native(data), geometry(data.geometry), cached_target_height(data.cached_target_height),
-      cached_definition(data.cached_definition), fallback(data.fallback),
-      resolver_policy_storage(std::make_unique<resolver_runtime::PolicyState>()),
-      resolver_policy(*resolver_policy_storage) {
+      cached_definition(data.cached_definition), fallback(data.fallback) {
     history.first = data.history_first;
     history.count = data.history_count;
     for (std::size_t index = 0; index < 32; ++index)

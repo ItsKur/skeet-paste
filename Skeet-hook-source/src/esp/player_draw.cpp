@@ -1,4 +1,3 @@
-#include "skeet/rage/dormant_aim.hpp"
 #include "skeet/esp/player_draw.hpp"
 #include "skeet/esp/entity_overlay.hpp"
 #include "skeet/font_metrics.hpp"
@@ -277,10 +276,6 @@ void draw_prepared_player(ui::RenderQueue& queue, const PlayerEspConfig& config,
             if (config.flags.value) {
                 draw_flags(queue, side, small_height, player_overlay_flags(player, state, c),
                            c.flag_entries);
-                if (rage::dormant_aim_targeting(prepared.entity_index)) {
-                    queue.text(side.x, side.y, 0xFFFFFFFFu, 4, 0, u"DA");
-                    side.y = add(side.y, small_height);
-                }
                 if (c.scripts && c.script_flags)
                     script::draw_flags(*c.scripts, *c.script_flags, queue, prepared.entity_index,
                                        side, small_height);

@@ -8,8 +8,6 @@
 #include "skeet/rage/jitter_log.hpp"
 #include "skeet/rage/shot_log.hpp"
 #include "skeet/rage/feedback_owner.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
-#include "skeet/misc/logs.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <bit>
 #include <cmath>
@@ -53,44 +51,13 @@ void publish_shot(PreambleState&, PreambleResult& preamble, AcquisitionStorage& 
     bool pending = false;
     if (target) {
         if (!frame.field_1a0)
-            capture_shot_diagnostics(frame, local, target, evaluation.record.header.receive_tick,
-                                     b.diagnostics);
-        const auto index = b.shot_index;
+            capture_shot_diagnostics(frame, local, target, b.diagnostics);
+        const auto index = b.shot_index % 150;
         diagnostic_id = index;
         b.shot_index = sum(b.shot_index, 1);
         dispatch_aim_fire_event(b.scripts, b.players, frame, selected, evaluation, index);
         pending = publish_pending_shot(
             frame, synchronize_evaluation_state(selected, evaluation), index, b.pending_shots);
-        auto& policy = b.players.get(selected.entity_index)->resolver_policy;
-        if (pending && policy.settings.active()) {
-            const auto* tracked = resolver_runtime::remember_shot(policy, index, frame.command_number_ac,
-                evaluation.requested_tick, evaluation.record.header.simulation_tick,
-                evaluation.record.header.resolver_mode, selected.primary.damage, selected.primary.hitgroup,
-                evaluation.record.header.receive_tick);
-            // Was a registered-but-never-emitted category: without it the receive_tick
-            // clock mismatch that silently dropped every shot was invisible in captures.
-            if (!tracked)
-                diagnostic("RESOLVER_NO_LEARN", false,
-                           "target=%u id=%d cmd=%d record_tick=%d sim=%d recv=%d attempt=%u "
-                           "resolver_mode=%u extrapolated=%d",
-                           selected.entity_index, index, frame.command_number_ac,
-                           evaluation.requested_tick, evaluation.record.header.simulation_tick,
-                           evaluation.record.header.receive_tick,
-                           unsigned(evaluation.record.header.resolver_mode % 3),
-                           unsigned(evaluation.record.header.resolver_mode),
-                           int(evaluation.extrapolated));
-            const auto& decision = tracked ? tracked->decision : policy.decision;
-            using resolver_runtime::Setting;
-            if (const auto* feedback = feedback_owner_runtime(b.pending_shots.active))
-                if (policy.settings[Setting::logs])
-                    feedback->normal_log.console_status(tracked && decision.applied,
-                        "[resolver] FIRE id=%d target=%u mode=%d state=%s attempt=%u support=%.0f%% reason=%s",
-                        index, selected.entity_index, tracked ? int(tracked->settings.mode()) : -1,
-                        resolver_runtime::movement_name(decision.movement),
-                        unsigned(evaluation.record.header.resolver_mode),
-                        tracked ? decision.confidence * 100 : 0,
-                        tracked ? decision.reason : "record-evidence-unavailable");
-        }
         if (b.pending_shots.jitter_fix) {
             if (const auto* feedback = feedback_owner_runtime(b.pending_shots.active))
                 log_jitter_fire(*b.players.get(selected.entity_index), feedback->normal_log,
@@ -136,26 +103,7 @@ void publish_shot(PreambleState&, PreambleResult& preamble, AcquisitionStorage& 
         if (const auto* feedback = feedback_owner_runtime(b.pending_shots.active))
             log_shot_fire(feedback->spread_log_settings, feedback->normal_log, frame, command,
                           selected, evaluation, diagnostic_id, pending);
-    diagnostic("RAGE_SHOT_POINT", false,
-               "orig_cmd=%d target=%u weapon_id=%d hitbox=%d hitgroup=%d dmg=%d min_dmg=%d "
-               "chance=%.3f min_chance=%.3f safe=%d prefer_body=%d damage_override=%d unshifted=%d",
-               frame.command_number_ac, selected.entity_index, frame.weapon_id_d8,
-               selected.primary.hitbox, selected.primary.hitgroup, selected.primary.damage,
-               std::bit_cast<std::int32_t>(evaluation.settings.words[5]), selected.primary.chance,
-               std::bit_cast<float>(evaluation.settings.words[6]), int(selected.primary.flags & 1U),
-               int(selected.prefer_body), int(evaluation.settings.option(0xE0) != 0),
-               int((frame.flags & 0x20000000U) != 0));
-    auto& cached = *b.players.get(selected.entity_index);
-    const auto& rollback = cached.airborne_rollback;
-    if (rollback.boundary_receive_tick) {
-        const auto& record = evaluation.record.header;
-        diagnostic("AIRBORNE_ROLLBACK_SHOT", false,
-                   "orig_cmd=%d target=%u raw_sim=%d newest_recv=%d record_sim=%d record_recv=%d committed_tick=%d",
-                   frame.command_number_ac, selected.entity_index, rollback.raw_simulation_tick,
-                   rollback.last_receive_tick.value_or(-1), record.simulation_tick,
-                   record.receive_tick, command.tick);
-    }
-    auto& player = cached.native;
+    auto& player = b.players.get(selected.entity_index)->native;
     write(&player, 0xA6, std::uint16_t(read<std::uint16_t>(&player, 0xA6) + 1u));
 }
 }

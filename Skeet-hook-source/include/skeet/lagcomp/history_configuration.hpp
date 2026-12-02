@@ -1,7 +1,6 @@
 #pragma once
 #include <cstdint>
 #include "skeet/rage/experimental_switch.hpp"
-#include "skeet/resolver_runtime/policy.hpp"
 
 namespace skeet::lagcomp {
 // One source-owned configuration for the complete4347E5DE owner. Offsets
@@ -16,7 +15,6 @@ struct HistoryRecordingConfiguration {
     rage::ExperimentalSwitch rework{};
     rage::ExperimentalSwitch jitter_fix{};
     rage::ExperimentalSwitch resolver_corrections{};
-    const resolver_runtime::ResolverSettings* resolver_settings = nullptr;
     bool jitter_enabled() const noexcept {
         return jitter_fix && resolver_enabled && *resolver_enabled;
     }

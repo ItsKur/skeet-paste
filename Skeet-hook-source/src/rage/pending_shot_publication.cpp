@@ -1,5 +1,4 @@
 #include "skeet/rage/pending_shot_publication.hpp"
-#include "skeet/rage/resolver_log_capture.hpp"
 #include "skeet/rage/feedback_owner.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/misc/logs.hpp"
@@ -171,15 +170,57 @@ bool publish_pending_shot(const client::CommandFrame& frame, const lagcomp::Eval
         shot.words[8] = UINT32_MAX;
     }
     shot_capture_target(shot, source, frame.origin_dc, 0, bindings);
-    auto diagnostic = rage::capture_resolver_log(ShotRecordView{shot}, "FIRE");
-    diagnostic.interval = *bindings.interval;
-    diagnostic.source = "published_record";
-    diagnostic.reworked = bool(bindings.resolver_rework);
-    rage::emit_resolver_log(diagnostic);
     auto& player = *bindings.players.get(source.words[1]);
     const auto mode = source.record.header.resolver_index;
     field(&player.native, 0x14 + std::uint32_t(mode) * 0x24, bits(*bindings.current_time));
     write_mode_yaw(player.native, source);
+    // Publication is not feedback. Wait for the actual shot ray before
+    // rejecting a pose; a pending high-chance shot has not missed yet.
+    if (bindings.resolver_rework)
+        return true;
+    if (bindings.jitter_fix) {
+        const auto* evidence = player.jitter.find(source.record.header);
+        if (evidence && evidence->applied_to(source.record.header))
+            return true;
+    }
+    if (!(shot.state.words[13] & 4U) || !shot.state.record.header.resolver_index ||
+        !(real(shot.state.words[14]) > 0.9f) ||
+        integer(shot.state.words[10]) < integer(shot.state.words[2]))
+        return true;
+    shot.words[0] |= 0x80U;
+    if (*bindings.scheduler_flags & 0x40U)
+        return true;
+    RageVector direction;
+    const RageVector delta{real(shot.state.words[3]) - real(shot.words[9]),
+                           real(shot.state.words[4]) - real(shot.words[10]),
+                           real(shot.state.words[5]) - real(shot.words[11])};
+    const auto length =
+        std::sqrt((delta[0] * delta[0] + delta[1] * delta[1]) + delta[2] * delta[2]);
+    const auto inverse = 1.0f / (length + std::numeric_limits<float>::epsilon());
+    for (std::size_t axis = 0; axis < 3; ++axis)
+        direction[axis] = inverse * delta[axis];
+    const auto previous = shot.state.record.header.resolver_mode;
+    const resolver_runtime::AttemptShot attempt_shot{shot.state.record, shot.words[0],
+                                                     shot.state.words[13], shot.state.words[1],
+                                                     real(shot.words[29])};
+    const RageVector origin{real(shot.words[9]), real(shot.words[10]), real(shot.words[11])};
+    const auto next = resolver_runtime::choose_next_attempt(
+        {field<float>(&player.native, 0x88), field<float>(&player.native, 0x1a0)}, attempt_shot,
+        *bindings.current_time, bindings.recording_enabled != 0, &origin, &direction,
+        bindings.attempts);
+    player.native.resolver_slots[mode].attempt = next;
+    if (previous == next)
+        return true;
+    player.native.resolver_status = 0;
+    shot.words[0] |= 0x40U;
+    for (std::uint32_t age = 0; age < player.history.count; ++age) {
+        auto& record = *player.history.records[(player.history.first + age) & 31U];
+        if (record.header.resolver_index == shot.state.record.header.resolver_index &&
+            record.header.resolver_mode == previous)
+            record.header.flags |= 0x40U;
+        if (record.header.simulation_tick < integer(shot.state.words[45]))
+            break;
+    }
     return true;
 }
 }

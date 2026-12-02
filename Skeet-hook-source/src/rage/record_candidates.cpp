@@ -99,7 +99,8 @@ std::int32_t extrapolated_tick(const client::CommandFrame& frame, void* target,
     const auto& ring = player.history;
     const auto& newest = ring.at(0).header;
     const auto now = add(field<std::int32_t>(&frame, 0xd4), integer(frame.field_18c));
-    const auto arrival = lagcomp::sample_receive_tick(bindings.engine_client, bindings.receive_interval);
+    const auto arrival = lagcomp::receive_time_to_tick(
+        engine::invoke<float>(bindings.engine_client, 14), bindings.receive_interval);
     auto receive_position = field<std::int32_t>(&player.native, 0x168);
     const auto arrival_gap = sub(arrival, receive_position);
     if (absolute(sub(now, newest.simulation_tick)) > 127)
@@ -146,8 +147,8 @@ std::int32_t extrapolated_tick(const client::CommandFrame& frame, void* target,
             cap_gap(sub(newest.simulation_tick, ring.at(1).header.simulation_tick),
                     (bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
                                           : bindings.prediction_limit.value()));
-        const auto received =
-            lagcomp::sample_receive_tick(bindings.engine_client, bindings.receive_interval);
+        const auto received = lagcomp::receive_time_to_tick(
+            engine::invoke<float>(bindings.engine_client, 14), bindings.receive_interval);
         const auto receive_gap =
             cap_gap(add(sub(received, newest.receive_tick), 1),
                     (bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
@@ -159,8 +160,6 @@ std::int32_t extrapolated_tick(const client::CommandFrame& frame, void* target,
     auto result = newest.simulation_tick;
     while (result < window.corrected || result < lower || result > upper) {
         const auto step = pattern[ordinal % count];
-        if (step <= 0)
-            break;
         receive_position = add(receive_position, step);
         const auto proposed = add(result, step);
         if (receive_position > now)
@@ -177,21 +176,8 @@ std::int32_t extrapolated_tick(const client::CommandFrame& frame, void* target,
         result = proposed;
     }
     result = std::min(result, upper);
-    // A choking target's newest record stays the server's latest state for a
-    // whole choke cycle. Allow one predicted choke step (+1) instead of a fixed
-    // 2 ticks so shots can be taken mid-cycle.
-    const auto budget_limit = bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
-                                                   : bindings.prediction_limit.value();
-    if (newest.simulation_tick < result &&
-        arrival_gap > record_freshness_allowance(ring, budget_limit)) {
-        // Too old to forecast, but a target that stopped sending (charge /
-        // long hold) is still at its newest record on the server: shoot that
-        // record as-is while the hold is within what the server can withhold.
-        if (arrival_gap <= held_record_allowance(ring, budget_limit) &&
-            !(newest.flags & 0x200U))
-            return newest.simulation_tick;
+    if (newest.simulation_tick < result && arrival_gap > 2)
         return -1;
-    }
     return result;
 }
 void append_masked_ticks(const lagcomp::RecordRing& ring, std::uint32_t mask, std::uint32_t maximum,
@@ -289,8 +275,7 @@ std::optional<std::int32_t> requested_pose_record_tick(const client::CommandFram
         return std::nullopt;
     const auto received = lagcomp::sample_receive_tick(bindings.engine_client, bindings.receive_interval);
     const auto age = pose_receive_age(received, newest.header.receive_tick,
-                                      bindings.receive_interval, bindings.interval,
-                                      pose_extrapolation_limit(newest.header));
+                                      bindings.receive_interval, bindings.interval);
     if (!age || *age == 0)
         return std::nullopt;
     const auto window = candidate_window(frame, bindings);
@@ -301,30 +286,6 @@ std::optional<std::int32_t> requested_pose_record_tick(const client::CommandFram
     const auto limit = bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
                                             : bindings.prediction_limit.value();
     return *age <= limit ? std::optional<std::int32_t>(std::int32_t(tick)) : std::nullopt;
-}
-std::optional<std::int32_t> held_pose_record_tick(const client::CommandFrame& frame, void* target,
-    const client::PlayerState& player, const RecordCandidateBindings& bindings) {
-    const auto& ring = player.history;
-    if (!ring.count || convar_integer(bindings.lag_compensation) == 0)
-        return std::nullopt;
-    const auto& newest = ring.at(0);
-    const auto index = engine::invoke<std::uint32_t>(static_cast<std::byte*>(target) + 8, 10);
-    if ((newest.header.flags & 0x300u) ||
-        !target_history_is_usable(player.native, ring, frame, index, bindings.interval))
-        return std::nullopt;
-    const auto received = lagcomp::sample_receive_tick(bindings.engine_client, bindings.receive_interval);
-    const auto budget = bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
-                                             : bindings.prediction_limit.value_or(2);
-    const auto age = pose_receive_age(received, newest.header.receive_tick,
-                                     bindings.receive_interval, bindings.interval,
-                                     held_record_allowance(ring, budget));
-    if (!age || *age == 0)
-        return std::nullopt;
-    if (bindings.validate_record &&
-        (!lagcomp::record_time_valid(newest, candidate_timing(frame, bindings)) ||
-         !lagcomp::record_geometry_valid(newest)))
-        return std::nullopt;
-    return newest.header.simulation_tick;
 }
 void append_target_record_ticks(const client::CommandFrame& frame, void* target,
                                 client::PlayerState& player, std::uint32_t maximum,
@@ -361,10 +322,6 @@ void append_target_record_ticks(const client::CommandFrame& frame, void* target,
             if (!validate && !mask)
                 mask = 1;
             break;
-        }
-        if (record.flags & 0x100u) {
-            previous = origin;
-            continue;
         }
         if (record.simulation_tick <= last) {
             if (record.simulation_tick < first) {

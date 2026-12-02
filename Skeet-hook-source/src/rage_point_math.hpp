@@ -5,9 +5,6 @@
 namespace skeet::rage_point_detail {
 void scale_points(std::vector<RageAimPoint>&, const RageVector&, const RagePointGeneration&);
 constexpr float epsilon = 0x1p-23f;
-constexpr std::uint32_t hitbox_group_bit(std::uint32_t index, std::int32_t hitgroup) noexcept {
-    return index == 11 || index == 12 ? 0x200U : 1U << (std::uint32_t(hitgroup) & 31U);
-}
 inline RageVector subtract(const RageVector& a, const RageVector& b) noexcept {
     return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
 }

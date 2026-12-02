@@ -2,7 +2,6 @@
 #include "skeet/rage/settings.hpp"
 #include "config_binding.hpp"
 #include <algorithm>
-#include <string>
 
 namespace skeet::ui {
 using namespace menu_detail;
@@ -17,10 +16,6 @@ constexpr Requirement requirements[] = {
     {0x2B385DC7, ConfigType::integer}, {0x141C9037, ConfigType::boolean},
     {0xEC178029, ConfigType::hotkey},  {0x4F67FC33, ConfigType::integer},
     {0xC9FCBE4B, ConfigType::color},   {0x4CB8E4AA, ConfigType::integer},
-    {rage::dormant_aimbot_hash, ConfigType::boolean},
-    {rage::dormant_aimbot_key_hash, ConfigType::hotkey},
-    {rage::dormant_logs_hash, ConfigType::boolean},
-    {rage::dormant_indicator_hash, ConfigType::boolean},
     {rage::experimental_rage_hash, ConfigType::boolean},
     {rage::experimental_rage_option_hashes[std::size_t(rage::ExperimentalRageOption::animation)],
      ConfigType::boolean},
@@ -33,8 +28,8 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     require_settings(settings, requirements);
     tab.categories.push_back(&category_); //43487B42, before the first bound control.
     category_.movable = category_.resizable = false;
-    storage_.reserve(20 + experimental_links_.size());
-    bindings_.reserve(25 + experimental_links_.size());
+    storage_.reserve(14 + experimental_links_.size());
+    bindings_.reserve(19 + experimental_links_.size());
     auto checkbox = [&](std::uint32_t hash, std::u16string_view label) -> Checkbox& {
         return add<Checkbox>(category_, hash, label, value<BooleanConfig>(settings, hash),
                              identities);
@@ -45,10 +40,6 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     checkbox(0xA4D31376, u"Anti-aim correction");
     checkbox(0x59BD212A, u"Automatic fire");
     checkbox(0x64715C40, u"Automatic penetration");
-    auto& dormant = checkbox(rage::dormant_aimbot_hash, u"Dormant aimbot");
-    add<HotkeyWidget>(category_, rage::dormant_aimbot_key_hash,
-                      value<HotkeyConfig>(settings, rage::dormant_aimbot_key_hash), true,
-                      identities);
     checkbox(0x86BFE317, u"Silent aim");
     checkbox(0x63660060, u"Remove recoil");
     checkbox(0xA09C0D52, u"Delay shot");
@@ -65,13 +56,6 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     add<Slider>(category_, 0xD6D22A5A, u"Maximum FOV", 1, 180,
                 value<IntegerConfig>(settings, 0xD6D22A5A), true, 0xB0, 1.0f, identities);
     checkbox(0xE82BE8DD, u"Log misses due to spread");
-    auto& dormant_logs = checkbox(rage::dormant_logs_hash, u"Log dormant shots");
-    dormant_logs.set_visible(false);
-    auto& dormant_indicator = checkbox(rage::dormant_indicator_hash, u"Dormant aimbot indicator");
-    dormant_indicator.set_visible(false);
-    dormant_links_[0] = {&dormant_logs, &dormant_links_[1]};
-    dormant_links_[1] = {&dormant_indicator, &dormant.tied};
-    dormant.tied.next = &dormant_links_.front();
     auto& mitigations =
         add<MultiSelect>(category_, 0x2B385DC7, u"Low FPS mitigations",
                          value<IntegerConfig>(settings, 0x2B385DC7), identities, false);
@@ -93,7 +77,6 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     experimental_links_[1] = {&extrapolation, &experimental.tied};
     experimental.tied.next = &experimental_links_.front();
     experimental.config_loaded();
-    dormant.config_loaded();
 }
 RageOtherMenu::~RageOtherMenu() {
     std::erase(tab_.categories, &category_);

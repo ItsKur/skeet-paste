@@ -54,15 +54,13 @@ std::array<Hypothesis, 3> solve_hypotheses(const HypothesisInput& in) noexcept {
     const float maximum = in.maximum_yaw * modifier;
     const float minimum = in.minimum_yaw * modifier;
     constexpr float seeds[3] = {118.0f, 0.0f, -118.0f};
-    // shortcut: single pre-flick anchor only, upgrade to a 6-way pre/post fan-out if live captures show the pre-flick anchor also misses
-    const float anchor = (in.record_flags & 8u) ? in.pre_flick_yaw.value_or(in.eye_yaw) : in.eye_yaw;
     std::array<Hypothesis, 3> output{};
     for (std::uint32_t index = 0; index != 3; ++index) {
-        float feet = index == 1 ? anchor : in.feet_yaw;
+        float feet = index == 1 ? in.eye_yaw : in.feet_yaw;
         float movement = in.movement_yaw;
         float target = in.movement_yaw_target;
         for (std::uint32_t iteration = 0; iteration != 2; ++iteration) {
-            const float eye = iteration == 0 ? seeds[index] + anchor : anchor;
+            const float eye = iteration == 0 ? seeds[index] + in.eye_yaw : in.eye_yaw;
             const float eye_delta = difference(eye, feet);
             if (eye_delta > maximum)
                 feet = eye - std::fabs(maximum);
@@ -105,7 +103,7 @@ std::array<Hypothesis, 3> solve_hypotheses(const HypothesisInput& in) noexcept {
             }
         }
         feet = normalize(feet);
-        float pose = difference(anchor, feet);
+        float pose = difference(in.eye_yaw, feet);
         if (pose >= 0.0f && in.maximum_yaw != 0.0f)
             pose = (pose / in.maximum_yaw) * 58.0f;
         else if (in.minimum_yaw != 0.0f)

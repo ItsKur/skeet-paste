@@ -1,5 +1,4 @@
 #include "skeet/network/tick_shift_acknowledgement.hpp"
-#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <bit>
 #include <cstring>
@@ -56,11 +55,6 @@ void finish_tick_shift_acknowledgement(TickShiftAcknowledgementOwner& owner, voi
     auto& runtime = owner.runtime;
     auto& state = runtime.network;
     const auto& bindings = owner.bindings;
-    // Diagnostics only run when SKEET_DIAGNOSTICS/SKEET_DIAG_VERBOSE start the
-    // transport; ACK is a bulk stage, so it is also filtered unless verbose.
-    if (rage::diagnostic_active())
-        rage::diagnostic("ACK", false, "ack=%d old_ack=%d mode=%d available=%d limit=%d",
-                         *bindings.acknowledged, *bindings.old_acknowledged, state.mode, state.available, state.limit);
     if (!state.mode)
         return;
     const auto acknowledged = *bindings.acknowledged;
