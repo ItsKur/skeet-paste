@@ -10,6 +10,11 @@
 #include "command_empty_tick.hpp"
 #include "skeet/anti_aim/config.hpp"
 
+namespace skeet::misc {
+struct RestrictionTestConfig;
+struct RestrictionTestLogState;
+}
+
 namespace skeet::effects {
 class FreeLookOwner;
 }
@@ -113,6 +118,8 @@ struct CommandAcceptedBindings {
     PredictionHistoryOwner* const& restricted_owner; //live434759B4, shared view resolved at call
     const RestrictedPlayerCommandBindings& restricted;
     const TargetRefreshRuntimeOwner& sentinel_refresh;
+    const misc::RestrictionTestConfig* restriction_tests = nullptr;
+    misc::RestrictionTestLogState* restriction_test_log = nullptr;
 };
 //433D2FFA..433D59DB, after phase0 and the two active-player rejection gates.
 //All phases1..9 use the supplied actual registration order. Each custom owner

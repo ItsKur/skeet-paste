@@ -68,6 +68,7 @@ struct RebuyConfig;
 struct ConsoleOutputConfig;
 struct NoFallDamageConfig;
 struct PingSpikeConfig;
+struct RestrictionTestConfig;
 struct FreeLookConfig;
 struct AntiUntrustedConfig;
 struct HideFromObsConfig;
@@ -198,6 +199,7 @@ public:
     esp::ColoredModelsSettings& colored_model_settings() noexcept;
     MiscFeatureSettings& miscellaneous() noexcept;
     misc::PingSpikeConfig& ping_spike() noexcept;
+    misc::RestrictionTestConfig& restriction_tests() noexcept;
     misc::FreeLookConfig& free_look() noexcept;
     misc::AntiUntrustedConfig& anti_untrusted() noexcept;
     misc::HideFromObsConfig& hide_from_obs() noexcept;

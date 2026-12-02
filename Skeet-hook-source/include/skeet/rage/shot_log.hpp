@@ -15,6 +15,6 @@ void log_shot_fire(const ShotLogSettings&, misc::NormalLog&, const client::Comma
                    std::int32_t id, bool pending);
 void log_shot_result(const ShotLogSettings&, misc::NormalLog&, const ShotRecordView&, bool hit,
                      std::uint32_t reason, std::int32_t target = 0, std::int32_t group = 0,
-                     std::int32_t damage = 0);
+                     std::int32_t damage = 0, const char* detail = nullptr);
 }
 }

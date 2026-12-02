@@ -3,6 +3,7 @@
 #include "skeet/engine/jobs.hpp"
 #include "skeet/esp/player_geometry.hpp"
 #include "skeet/lagcomp/history.hpp"
+#include "skeet/lagcomp/update_timing.hpp"
 #include "skeet/resolver_runtime/environment_update.hpp"
 #include "skeet/resolver_runtime/jitter.hpp"
 #include "skeet/resolver_runtime/policy.hpp"
@@ -104,6 +105,7 @@ struct PlayerState {
     // Reuse the existing portable ring, once per player. On x86 its pointers
     // publish directly into native_history_links; host-width links stay here.
     lagcomp::RecordRing history;
+    lagcomp::AirborneHistoryRollback airborne_rollback;
     std::array<lagcomp::AnimationRebuildUsage, 32> rebuilt_animation_by_slot{};
     lagcomp::AnimationRebuildUsage fallback_animation_rebuilt{};
     lagcomp::AnimationRebuildUsage animation_rebuilt(std::uint32_t age) const noexcept {

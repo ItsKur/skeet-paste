@@ -217,7 +217,8 @@ void prepare_acquisition_target_settings(const client::CommandFrame& frame, void
         settings.words[4] &= ~0x200U;
     auto countdown = field<std::int32_t>(&player.native, 0xF8);
     if (countdown > 0) {
-        settings.option(0xDD, 1);
+        if (frame.weapon_kind_124 != 1)
+            settings.option(0xDD, 1);
         if (!(b.state.flags & 9U)) {
             --countdown;
             write(&player.native, 0xF8, countdown);
@@ -265,15 +266,35 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                                                 const RecordCandidateBindings& timing) {
     const auto maximum = settings.record_limit();
     AcquisitionTargetTicks result;
-    const auto predicted = requested_pose_record_tick(frame, target, player, timing);
+    if (player.airborne_rollback.boundary_receive_tick && player.history.count <= 1) {
+        if (player.history.count) {
+            const auto& newest = player.history.at(0).header;
+            if (player.airborne_rollback.allows_record(newest.receive_tick)) {
+                result.values.push_back(newest.simulation_tick);
+                result.descriptor_flags = settings.words[0] ? 4U : 0U;
+            }
+        }
+        return result;
+    }
+    auto predicted = requested_pose_record_tick(frame, target, player, timing);
+    const auto held = held_pose_record_tick(frame, target, player, timing);
+    result.held = held;
     const auto finish = [&]() -> AcquisitionTargetTicks {
-        if (timing.rebuild_pose && player.history.count) {
+        if (player.history.count) {
             const auto newest = player.history.at(0).header.simulation_tick;
-            std::erase_if(result.values, [&](int tick) { return tick > newest; });
+            if (!timing.rebuild_pose && held && !result.values.empty() && result.values.front() > newest &&
+                std::int64_t(result.values.front()) - newest <= pose_extrapolation_limit(player.history.at(0).header))
+                predicted = result.values.front();
+            if (timing.rebuild_pose || predicted)
+                std::erase_if(result.values, [&](int tick) { return tick > newest; });
+        }
+        if (held) {
+            std::erase(result.values, *held);
+            result.values.insert(result.values.begin(), *held);
         }
         if (result.values.size() > maximum)
             result.values.resize(maximum);
-        // Only accepted records consume scan slots. Keep the measured forecast first.
+        // Keep one forecast slot in addition to the regular history budget.
         if (predicted) {
             result.values.insert(result.values.begin(), *predicted);
             if (settings.words[0])
@@ -305,7 +326,7 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                                    std::uint32_t(*static_cast<const std::int32_t*>(left)));
                            });
             result.descriptor_flags = 4;
-        } else {
+        } else if (!held) {
             if (!player.history.count)
                 return finish();
             const auto first = window.corrected > window.first ? window.corrected : window.first;
@@ -332,13 +353,13 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                 const auto limit = timing.live_budget
                                        ? client::query_command_budget(*timing.live_budget)
                                        : timing.prediction_limit.value_or(2);
-                if (difference > record_freshness_allowance(player.history, limit))
+                if (difference > held_record_allowance(player.history, limit))
                     return finish();
             }
             result.values.push_back(clamp_newest(first, window.last));
         }
     }
-    if (result.values.empty()) {
+    if (result.values.empty() && !held) {
         if ((b.state.flags & 1U) || !player.history.count)
             return finish();
         result.values.push_back(clamp_newest(window.first, window.last));
@@ -510,22 +531,10 @@ bool acquire_single_target(PreambleState& state, PreambleResult& preamble,
     prepare_acquisition_target_settings(frame, target, player, entity,
                                         bindings.adjustments.records[entity].adjustments, settings,
                                         preparation);
-    auto trace = bindings.prediction.trace;
-    trace.context_flags = state.flags;
-    trace.weapon_flags = state.weapon_flags;
-    trace.weapon = weapon(frame);
-    const TargetPredictionBindings prediction{trace,
-                                              bindings.prediction.record_selection,
-                                              bindings.prediction.engine_trace,
-                                              bindings.prediction.local_maximum_speed,
-                                              bindings.prediction.scheduler_flags,
-                                              bindings.prediction.command};
-    refine_acquisition_minimum_damage(frame, target, player, settings, prediction,
-                                      bindings.records.bone_runtime);
     auto ticks = acquisition_target_ticks(frame, target, player, settings, preparation,
                                           bindings.record_candidates);
     prepare_and_submit_target_records(state, preamble, storage, target, player, ticks.values,
-                                      settings, ticks.descriptor_flags, bindings.records);
+                                      settings, ticks.descriptor_flags, ticks.held, bindings.records);
     finish_target_acquisition(state, storage, bindings.jobs, bindings.records.players,
                               bindings.maximum_clients, bindings.records.settings_menu);
     return true;

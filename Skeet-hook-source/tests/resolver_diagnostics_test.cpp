@@ -8,7 +8,36 @@
 #include <set>
 #if __has_include("skeet/rage/resolver_diagnostics.hpp")
 #include "skeet/rage/resolver_diagnostics.hpp"
+#include "skeet/events/game_events.hpp"
 namespace {
+struct HurtEvent : skeet::events::GameEventReader {
+    std::uint32_t attacker = 4, victim = 2;
+    bool read(std::uint32_t key, skeet::events::FieldType type,
+              skeet::events::FieldValue& value) override {
+        using namespace skeet::events;
+        if (type == FieldType::string && key == event_hash("weapon")) {
+            value.string = "ssg08";
+            return false;
+        }
+        if (type != FieldType::integer)
+            return true;
+        if (key == event_hash("userid"))
+            value.integer = victim;
+        else if (key == event_hash("attacker"))
+            value.integer = attacker;
+        else if (key == event_hash("dmg_health"))
+            value.integer = 92;
+        else if (key == event_hash("hitgroup"))
+            value.integer = 3;
+        else
+            return true;
+        return false;
+    }
+};
+struct PlayerIndices : skeet::events::EventPlayerIndices {
+    std::int32_t player_for_user_id(std::uint32_t id) override { return std::int32_t(id); }
+    std::int32_t local_player_index() override { return 2; }
+};
 std::string readAll(const char* path) {
     std::ifstream f(path);
     return std::string((std::istreambuf_iterator<char>(f)), {});
@@ -41,6 +70,26 @@ int main() {
         return 35;
     }
     for (int i = 0; i < 1500; ++i) diagnostic("HISTORY", false, "cmd=%d synthetic=1", i);
+    HurtEvent hurt;
+    PlayerIndices players;
+    skeet::events::GameEventState event_state{true, false, {}};
+    {
+        const DiagnosticContext context(1499, 0);
+        skeet::events::player_hurt(event_state, hurt, players);
+    }
+    if (!event_state.feedback.empty()) {
+        std::cerr << "FAIL incoming hurt reached the outgoing feedback queue\n";
+        return 36;
+    }
+    hurt.attacker = 2;
+    hurt.victim = 4;
+    event_state.has_pending_shots = true;
+    skeet::events::player_hurt(event_state, hurt, players);
+    if (event_state.feedback.size() != 1 || event_state.feedback.front().payload[0] != 4 ||
+        event_state.feedback.front().payload[2] != 92) {
+        std::cerr << "FAIL outgoing hurt lost its shot feedback\n";
+        return 37;
+    }
     diagnostic("FIRE", true, "id=1 orig_cmd=1499 synthetic=1");
     diagnostic("SHOT_LAYER6", false, "id=1 orig_cmd=1499 synthetic=1");
     diagnostic("LAYER6", false, "sim=1 synthetic=1");
@@ -71,6 +120,10 @@ int main() {
     }
     // The shot mirror must exist and must hold the FIRE line but not HISTORY.
     const std::string shots = readAll("diagnostic-fixture-shots.log");
+    if (!contains(shots, "ctx_cmd=1499 ctx_target=0 attacker=4 victim=2 damage=92")) {
+        std::cerr << "FAIL incoming hurt without a pending shot missing from diagnostic mirror\n";
+        return 38;
+    }
     if (!contains(shots, "FIRE")) {
         std::cerr << "FAIL shot mirror missing FIRE\n";
         return 9;

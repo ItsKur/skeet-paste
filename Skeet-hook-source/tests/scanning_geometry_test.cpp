@@ -1,4 +1,7 @@
 #include "skeet/rage/scanning_geometry.hpp"
+#include "skeet/rage/damage_model.hpp"
+#include "skeet/rage_damage.hpp"
+#include "../src/rage/scanning_detail.hpp"
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -57,5 +60,51 @@ int main() {
         sphere(0, 1, 102);
         check(range, 1, 6, "priority must not win beyond one world unit");
     }
-    std::cout << "PASS nearest scan hit, body admission, arm obstruction and world-unit priority\n";
+    reset();
+    sphere(0, 1, 100.5f);
+    sphere(6, 2, 100);
+    const auto actual = rage::intersect_damage_ray({0, 0, 0}, {1, 0, 0}, 1000, boxes, clipper);
+    if (!actual.found || actual.hitgroup != 2 ||
+        final_bullet_damage(24, 1, 1, 40, actual.hitgroup, 0, 0) >= 25 ||
+        final_bullet_damage(24, 1, 1, 40, 1, 0, 0) < 25) {
+        std::cerr << "FAIL the nearest chest should reject damage that qualifies only as a headshot\n";
+        return 1;
+    }
+
+    reset();
+    // An uphill head ray enters the chest first.
+    boxes[0].hitgroup = 1;
+    boxes[0].capsule = {{120, 0, 90}, {120, 0, 90}, 5};
+    boxes[6].hitgroup = 2;
+    boxes[6].capsule = {{100, 0, 75}, {100, 0, 75}, 8};
+    const RageVector uphill{0.8f, 0, 0.6f};
+    const auto chest = rage::intersect_damage_ray({0, 0, 0}, uphill, 1000, boxes, clipper);
+    rage::scan_detail::Geometry geometry;
+    geometry.primary.assign(boxes.begin(), boxes.end());
+    const rage::scan_detail::ProjectedPoint hit{chest.position, uphill, chest.hitbox,
+                                                chest.hitgroup, chest.found};
+    using rage::scan_detail::projected_hit_allowed;
+    constexpr std::uint32_t head_mask = 1U << 1, chest_mask = 1U << 2;
+    if (hit.hitbox != 6 || hit.hitgroup != 2 ||
+        !projected_hit_allowed(hit, geometry, {head_mask | chest_mask, 0}, false) ||
+        projected_hit_allowed(hit, geometry, {head_mask, 0}, false) ||
+        projected_hit_allowed(hit, geometry, {head_mask, chest_mask}, false) ||
+        projected_hit_allowed(hit, geometry, {chest_mask, head_mask}, true) ||
+        !projected_hit_allowed(hit, geometry, {0, head_mask | chest_mask}, true)) {
+        std::cerr << "FAIL uphill chest intersection must use its own regular and safe masks\n";
+        return 1;
+    }
+    auto forced_safe = prepare_rage_hitboxes(head_mask, false, true, 0, 0, false, 0);
+    widen_resolver_body_hitboxes(forced_safe);
+    RageHitboxMasks mixed{head_mask, chest_mask};
+    widen_resolver_body_hitboxes(mixed);
+    RageHitboxMasks unavailable{};
+    widen_resolver_body_hitboxes(unavailable);
+    if (forced_safe.regular || !projected_hit_allowed(hit, geometry, forced_safe, true) ||
+        projected_hit_allowed(hit, geometry, mixed, false) || !(mixed.regular & (1U << 3)) ||
+        unavailable.regular || unavailable.safe) {
+        std::cerr << "FAIL resolver body widening must preserve safe-only hitboxes and empty masks\n";
+        return 1;
+    }
+    std::cout << "PASS nearest scan hit, uphill group eligibility and world-unit priority\n";
 }

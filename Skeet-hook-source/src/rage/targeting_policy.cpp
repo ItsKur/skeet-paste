@@ -3,13 +3,23 @@
 
 namespace skeet::rage {
 void select_target_points(TargetCandidate& candidate, std::span<const TargetPoint> points,
-                          std::uint32_t priority_mask) {
+                          std::uint32_t priority_mask, bool prefer_head) {
     std::vector<RagePointScore> scores;
     scores.reserve(points.size());
     for (const auto& point : points)
         scores.push_back({point.damage, point.hitgroup, point.flags, point.chance, point.priority});
-    const auto selection = select_rage_points(scores, priority_mask, candidate.prefer_body,
-                                              candidate.prefer_safe, candidate.flags);
+    // Always keep the best chest/stomach point as the fallback for a head
+    // primary. The fallback is only tried after the head fails the real final
+    // damage/hitchance evaluation, so an unresolved head (low hitchance) no
+    // longer discards an already-admitted body point. prefer_body still decides
+    // priority ordering via rage_point_priority.
+    // Safe points receive a priority bonus independently of prefer_safe. Keep
+    // a regular fallback whenever one wins, including a body primary: its
+    // resolver-pose votes may fail while the regular point still passes the
+    // final damage and hitchance gates. Forced-safe scans contain no regular
+    // points, so this does not bypass their restriction.
+    const auto selection = select_rage_points(scores, priority_mask, true, true, candidate.flags,
+                                              prefer_head && !candidate.prefer_body);
     candidate.flags = selection.candidate_flags;
     if (selection.primary != no_rage_point)
         candidate.primary = points[selection.primary];

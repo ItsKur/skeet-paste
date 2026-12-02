@@ -113,7 +113,8 @@ void predict_stop(PreambleState& state, PreambleResult& preamble, AcquisitionSto
     ScanEvaluation scan{candidate, evaluation.record, evaluation.source_record,
                         evaluation.settings.scan_policy(), evaluation.ballistic_evaluations};
     ScanRequest request{
-        target, BallisticEntity(reinterpret_cast<std::uintptr_t>(target)), scan, 0, completed, 0};
+        target, BallisticEntity(reinterpret_cast<std::uintptr_t>(target)), scan, 0, completed, 0,
+        frame.command_number_ac, false};
     scan_candidate(current.scanner, request);
     if (completed[0]) {
         float chance = 1.0f;

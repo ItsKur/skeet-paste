@@ -12,6 +12,7 @@ struct EffectsSettings;
 }
 namespace skeet::misc {
 struct PingSpikeConfig;
+struct RestrictionTestConfig;
 }
 namespace skeet::rage {
 struct GlobalSettings;
@@ -33,6 +34,7 @@ struct ConfigInitializerBindings {
     anti_aim::GlobalConfig& anti_aim;
     BooleanConfig& target_mask; // descriptor43467974, hash347A4FA6
     anti_aim::AntiAimExtraSettings& anti_aim_extra; // this hook's native AA extras
+    misc::RestrictionTestConfig* restriction_tests = nullptr;
 };
 
 // Register eighteen independent ordinary CRT source bodies. This does not run

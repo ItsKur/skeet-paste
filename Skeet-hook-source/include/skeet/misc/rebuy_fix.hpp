@@ -16,6 +16,7 @@ struct RebuyFixOffsets {
     std::uint32_t helmet = 0; // 43468C04 / 7D6280C7
     std::uint32_t life_state = 0, defuser = 0, item_definition = 0;
     std::uint32_t money = 0; // 43467A58 / 6A00049E (m_iAccount); 0 skips affordability checks
+    std::uint32_t active_weapon = 0; // 43467A74 / CD812654; 0 skips the knife hand-over guard
 };
 
 // Owner 4348217D. This restores the Rebuy fix feature, including its numeric

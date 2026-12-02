@@ -30,6 +30,8 @@ struct FiringState {
 struct FiringTargetData {
     const TargetCandidate& candidate;
     std::int32_t field_b4, field_13c;
+    bool bounded_pose = false;
+    bool damage_override = false;
 };
 struct FiringBranchState {
     bool field_22, alternate_path, field_33, field_83, timing_ready;
@@ -78,11 +80,23 @@ enum class FiringReadiness {
     retained_target,
     stopped
 };
+enum class FiringReadinessReason {
+    unchecked,
+    ready,
+    weapon_timing,
+    record_timing,
+    stale_forecast,
+    send_timing,
+    delay_shot,
+    on_shot_timing,
+};
+const char* firing_readiness_reason_name(FiringReadinessReason) noexcept;
 // Complete43354C61..433551BA. Cache lookup is the recovered433B8A2B;
 // engine-client slot14 supplies time on the history-age branch.
 FiringReadiness evaluate_firing_readiness(FiringState&, const FiringTargetData&, FiringBranchState&,
                                           FiringSharedState&, client::Command&,
-                                          const FiringReadinessBindings&);
+                                          const FiringReadinessBindings&,
+                                          FiringReadinessReason* = nullptr);
 std::int32_t firing_mode(bool mode_enabled, bool send_mode) noexcept; //4331FF20
 
 // Both copies43355497..43355615 /43355C4D..43355DC8. Returns true when

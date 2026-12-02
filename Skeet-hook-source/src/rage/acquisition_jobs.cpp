@@ -27,7 +27,8 @@ void ACQUISITION_FASTCALL scan_work(void* item) {
 }
 void submit_acquisition_scan(AcquisitionStorage& storage, PreambleState& state,
                              ScanContext& context, void* player, std::uint32_t ordinal,
-                             std::uint32_t flags, const ui::SettingsMenuValues& settings_menu) {
+                             std::uint32_t flags, const client::CommandFrame& frame,
+                             const ui::SettingsMenuValues& settings_menu) {
     auto& slot = storage.evaluations[ordinal];
     auto& candidate = storage.candidates[ordinal];
     auto& request = storage.requests[ordinal];
@@ -37,7 +38,9 @@ void submit_acquisition_scan(AcquisitionStorage& storage, PreambleState& state,
                                  slot.settings.scan_policy(), slot.ballistic_evaluations},
                                 flags,
                                 state.completed,
-                                ordinal});
+                                ordinal,
+                                frame.command_number_ac,
+                                frame.weapon_kind_124 == 1});
     request->evaluation.policy.body_disabler_reasons = slot.body_disabler_reasons;
     if (settings_menu.multithreading && storage.queued.inline_storage &&
         storage.queued.count < 80) {

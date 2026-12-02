@@ -100,4 +100,11 @@ DefensiveSnapConfig resolve_defensive_snap(const AntiAimExtraSettings& settings,
     result.yaw_degree = std::clamp(v[5].value[slot], 0, 360);
     return result;
 }
+
+bool defensive_triggers_met(std::uint32_t mask, const DefensiveTriggerInputs& input) noexcept {
+    return mask == 0 || ((mask & 1u) && input.peek_assist) ||
+           ((mask & 2u) && input.reload_pressed) || ((mask & 4u) && input.recently_hit) ||
+           ((mask & 8u) && input.height_delta < -18.0f) ||
+           ((mask & 16u) && input.height_delta > 18.0f) || ((mask & 32u) && input.on_shot);
+}
 } // namespace skeet::anti_aim

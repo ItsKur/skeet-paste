@@ -9,6 +9,23 @@ Status words come from CLAUDE.md. Revs are `git rev-parse --short HEAD` (+`wip` 
 
 ---
 
+## Anti-aim — silent-suppression audit
+- Status: Implemented-unverified
+- Last verified: 2026-12-02, `02048d8+wip` — six fixes in `src/anti_aim/` and `src/menu/anti_aim_menu.cpp`
+  (Add yaw side, Range+Rotate divisor, LC breaker tick unit, Delay tick exploit gate, freestanding
+  body yaw visibility, Override global inherits Global). `skeet_anti_aim_builder_tests` pass with two
+  new cases; `skeet_client.dll` links.
+- Next: live HvH — confirm Add yaw moves the yaw with Body yaw Off, Range+Rotate reaches range_min,
+  LC breaker fires on a rifle, and Delay tick holds the switch without Double tap.
+- Blocker: none. clang-format not on PATH this session, so style is unchecked.
+- Refs: KB-010
+
+## AWP — Late-session shot rejections
+- Status: Implemented-unverified
+- Last verified: 2026-12-01, `02048d8+wip`, session `1733324462236575`. Commands `83883`–`83887` checked chest only on record `70939`. Command `83888` selected stomach on that record at 71.9%. An offline regression reproduces the missing fallback and passes after the fix. The launcher DLL rebuilt as `741b4321`.
+- Next: check same-command fallback and game fire feedback in the next routine capture. The archived vote for the discarded stomach point is unavailable.
+- Refs: KB-006, `docs/weapon-audit.md`, `tools/resolver_report.py` with `--weapon-audit --command 83887` or `--weapon-audit --command 83888`.
+
 ## #1 — Players in the air are not shot at
 - Status: Implemented-unverified
 - Last verified: `ed6627e+wip` — airborne rollback guard added; `skeet_rage_record_hold_tests` and
@@ -26,11 +43,12 @@ Status words come from CLAUDE.md. Revs are `git rev-parse --short HEAD` (+`wip` 
 - Refs: KB-006, issue #2
 
 ## #3 — Defensive AA is effectively unhittable
-- Status: Implemented-unverified
-- Last verified: `ed6627e` commit message — defensive snap yaw under edge yaw fixed, defensive
-  triggers and global edge/freestanding added.
-- Next: in-game check against a defensive-AA peer.
-- Refs: KB-006, commit `ed6627e`
+- Status: Investigating. Receive-clock, attempt matching, record retention, miss attribution, learning lifetime and shot-record anchor changes are Implemented-unverified (2026-12-02, `0867712+wip`).
+- Superseded: the earlier single-cause explanation overlooked an independent impact-counter gate. See KB-006 and the corrected issue comment.
+- Latest checked: session `1784492222421880`, build `3d834980` matches the launcher build ID. Six shots yielded one confirmed hit, three obstruction classifications and two death outcomes. The offline report now shows three `RESOLVER_NO_LEARN` rows, all mode `0` and non-extrapolated. No learning update was logged. Pending-attempt and extrapolated-record behavior remain unverified.
+- Offline replay verified: command `5850` had two recorded impacts after remap to `5858` and was classified as obstruction. The fixed `--last 1` filter now includes this session in both command reports. See `docs/build-and-test.md#archived-shot-reports`.
+- Duplicate simulation records: isolated change `0867712` covers candidate selection and the lookup that converts a chosen tick back to a record.
+- Refs: KB-006, commit `ed6627e`, issue #3
 
 ## Lua trial port (D-007) — extended yaw + persistence extras
 - Status: Implemented-unverified

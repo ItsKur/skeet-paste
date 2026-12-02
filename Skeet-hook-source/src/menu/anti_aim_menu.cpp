@@ -24,7 +24,7 @@ constexpr Requirement settings_required[] = {
     {0x9A000007u, ConfigType::hotkey},  {0x9A000008u, ConfigType::hotkey},
     {0x9A000009u, ConfigType::integer}, {0x9A00000Au, ConfigType::boolean},
     {0x9A00000Bu, ConfigType::boolean}, {0x9A00000Cu, ConfigType::integer},
-    // Per-condition defensive snap.
+    // Per-condition defensive anti-aim.
     {0x9A020050u, ConfigType::integer_array}, {0x9A020051u, ConfigType::integer_array},
     {0x9A020052u, ConfigType::integer_array}, {0x9A020053u, ConfigType::integer_array},
     {0x9A020054u, ConfigType::integer_array}, {0x9A020055u, ConfigType::integer_array},
@@ -84,7 +84,8 @@ AntiAimMenu::AntiAimMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
                        {u"Custom", 6}});
     pitch_offset_ = &slider(0x01DE265Eu, value<IntegerConfig>(settings, 0x01DE265Eu), -89, 89);
     pitch_offset_->set_visible(false);
-    combobox(0x1D43759Bu, u"Yaw base").set_options({{u"Local view", 0}, {u"At targets", 1}});
+    yaw_base_ = &combobox(0x1D43759Bu, u"Yaw base");
+    yaw_base_->set_options({{u"Local view", 0}, {u"At targets", 1}});
     yaw_ = &combobox(0xF2D408F3u, u"Yaw");
     yaw_->set_options(
         {{u"Off", 0}, {u"180", 1}, {u"Spin", 3}, {u"Static", 5}, {u"180 Z", 2}, {u"Crosshair", 4}});
@@ -137,16 +138,19 @@ AntiAimMenu::AntiAimMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
                                     flag_cell(0x9A020083u), identities);
     labeled(0x9A0200A4u, u"Irregularity", 0, 100, 0x25u);
     labeled(0x9A0200A5u, u"Delay tick", 1, 17, 0x74u);
+    // The inline hotkey must directly follow its checkbox: layout draws it on the
+    // last visible row, and ui.reference returns a control plus the unnamed
+    // controls after it, so an intervening named checkbox steals both.
     checkbox(0x8C526C4Fu, u"Edge yaw");
-    disable_edge_ = &add<Checkbox>(category_, 0x9A020020u, u"Disable edge yaw in state",
-                                   flag_cell(0x9A020020u), identities);
     add<HotkeyWidget>(category_, 0x9A000014u, value<HotkeyConfig>(settings, 0x9A000014u), true,
                       identities);
+    disable_edge_ = &add<Checkbox>(category_, 0x9A020020u, u"Disable edge yaw in state",
+                                   flag_cell(0x9A020020u), identities);
     checkbox(0x86C04DC4u, u"Freestanding");
-    disable_freestanding_ = &add<Checkbox>(category_, 0x9A020021u, u"Disable freestanding in state",
-                                           flag_cell(0x9A020021u), identities);
     add<HotkeyWidget>(category_, 0x697E8050u, value<HotkeyConfig>(settings, 0x697E8050u), true,
                       identities);
+    disable_freestanding_ = &add<Checkbox>(category_, 0x9A020021u, u"Disable freestanding in state",
+                                           flag_cell(0x9A020021u), identities);
     add<Slider>(category_, 0xA1DFC38Du, u"Roll", -45, 45,
                 value<IntegerConfig>(settings, 0xA1DFC38Du), true, 0xB0u, 1.0f, identities);
 
@@ -173,11 +177,11 @@ AntiAimMenu::AntiAimMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
     checkbox(0x9A00000Bu, u"On use anti-aim");
     checkbox(0x9A000015u, u"Warmup anti-aim");
 
-    // Defensive snap angles for the selected condition (enabled in Other).
+    // Defensive angles for the selected condition (enabled in Other).
     const auto snap_cell = [&](std::uint32_t column) {
         return &(*value<IntegerArrayConfig>(settings, 0x9A020050u + column))[0];
     };
-    defensive_mode_ = &add<ComboBox>(category_, 0x9A020050u, u"Defensive snap", snap_cell(0),
+    defensive_mode_ = &add<ComboBox>(category_, 0x9A020050u, u"Defensive anti-aim", snap_cell(0),
                                      false, identities);
     defensive_mode_->set_options({{u"Off", 1}, {u"Custom", 2}});
     defensive_pitch_ = &add<ComboBox>(category_, 0x9A020051u, u"Defensive pitch", snap_cell(1),
@@ -191,6 +195,8 @@ AntiAimMenu::AntiAimMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
     defensive_yaw_degree_ = &slider(0x9A020055u, snap_cell(5), 0, 360);
 
     condition_->callbacks.push_back({this, condition_changed});
+    override_global_->callbacks.push_back({this, override_changed});
+    yaw_base_->callbacks.push_back({this, yaw_base_changed});
     pitch.callbacks.push_back({this, pitch_changed}); // 0x433CF43F
     yaw_->callbacks.push_back({this, yaw_changed}); // 0x433CC833
     jitter_->callbacks.push_back({this, jitter_changed}); // 0x433598F4
@@ -236,10 +242,45 @@ void AntiAimMenu::jitter_changed(void* context, Widget& source) {
     self.refresh_extras();
 }
 void AntiAimMenu::body_changed(void* context, Widget& source) {
-    auto bindings = static_cast<AntiAimMenu*>(context)->dependencies();
+    auto& self = *static_cast<AntiAimMenu*>(context);
+    auto bindings = self.dependencies();
     anti_aim::body_yaw_changed(bindings, static_cast<ComboBox&>(source));
-    static_cast<AntiAimMenu*>(context)->refresh_offsets();
-    static_cast<AntiAimMenu*>(context)->refresh_extras();
+    // solve_covered_body returns false unless Yaw base is At targets, which leaves
+    // only the shot-command animation solve; don't offer the toggle on Local view.
+    const auto body = self.body_->value ? *self.body_->value : 0u;
+    if (body < 4)
+        self.freestanding_body_->set_visible(
+            body != 0 && self.yaw_base_->value && *self.yaw_base_->value == 1);
+    self.refresh_offsets();
+    self.refresh_extras();
+}
+void AntiAimMenu::yaw_base_changed(void* context, Widget&) {
+    body_changed(context, *static_cast<AntiAimMenu*>(context)->body_);
+}
+// 7. Ticking Override global on a state that was never configured would otherwise
+// leave every mode Off, i.e. no anti-aim at all in that state. Inherit Global.
+void AntiAimMenu::override_changed(void* context, Widget&) {
+    auto& self = *static_cast<AntiAimMenu*>(context);
+    const auto condition = self.condition_->value ? *self.condition_->value : 0u;
+    if (!condition || condition > 7 || !self.override_global_->value ||
+        !*self.override_global_->value)
+        return;
+    const auto cell = [&](std::uint32_t hash) -> std::int32_t& {
+        return (*value<IntegerArrayConfig>(self.settings_, hash))[condition];
+    };
+    if (cell(0x9A020010u) || cell(0x9A020013u) || cell(0x9A020016u))
+        return; // pitch, yaw or body yaw already chosen for this state
+    constexpr std::uint32_t numbers[] = {0x6D5F1172u, 0x01DE265Eu, 0x1D43759Bu,
+        0xF2D408F3u, 0x177D7470u, 0xDCA4B692u, 0x4D6D88C6u, 0xA1DFC38Du, 0x9A00000Cu};
+    for (std::uint32_t i = 0; i < std::size(numbers); ++i)
+        cell(0x9A020010u + i) = *value<IntegerConfig>(self.settings_, numbers[i]);
+    for (std::uint32_t i = 0; i < 6; ++i)
+        cell(0x9A020030u + i) = self.yaw_offsets_[i];
+    for (std::uint32_t i = 0; i < 4; ++i)
+        cell(0x9A020040u + i) = self.body_offsets_[i];
+    (*value<BooleanArrayConfig>(self.settings_, 0x9A020022u))[condition] =
+        *value<BooleanConfig>(self.settings_, 0x2716923Fu);
+    self.refresh_condition();
 }
 void AntiAimMenu::extras_changed(void* context, Widget&) {
     static_cast<AntiAimMenu*>(context)->refresh_extras();
@@ -335,7 +376,7 @@ void AntiAimMenu::refresh_condition() {
         else static_cast<ComboBox*>(widget)->value = reinterpret_cast<std::uint32_t*>(setting);
         widget->config_loaded();
     }
-    // Defensive snap: Global offers Off/Custom; conditions add Default (= Global).
+    // Defensive anti-aim: Global offers Off/Custom; conditions add Default (= Global).
     if (condition)
         defensive_mode_->set_options({{u"Default", 0}, {u"Off", 1}, {u"Custom", 2}});
     else

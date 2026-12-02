@@ -34,7 +34,7 @@ float extras_modifier(const BuilderExtras& e, std::int32_t mode, std::int32_t wa
     case 5:
         return lerp_angle(low, high, float(phase % n) / float(n - 1));
     case 6:
-        return lerp_angle(high, low, float(phase % 5u) / 5.0f);
+        return lerp_angle(high, low, float(phase % 5u) / 4.0f);
     default:
         return 0.0f;
     }
@@ -154,11 +154,14 @@ bool angle_stage(const GlobalConfig& global, const Config& config,
                                   parameters.pattern_15c, bindings.jitter_ways},
                                  state.value_190, command.number, bindings.random);
             if (extras && global.yaw.value != 0) {
-                if (extras->add_yaw && config.yaw_jitter.value != 0 && bindings.runtime) {
-                    const auto side = bindings.runtime->side;
-                    command.angles[1] += float(side > 0   ? extras->add_right
-                                               : side < 0 ? extras->add_left
-                                                          : 0);
+                if (extras->add_yaw && config.yaw_jitter.value != 0) {
+                    // The modifier's own sign picks the side. Body yaw may be Off, in
+                    // which case no body offset is ever solved; phase parity breaks the
+                    // tie so the offsets still alternate on a centred modifier.
+                    const float delta = command.angles[1] - unmodified;
+                    const bool right = delta > 0.0f ||
+                                       (delta == 0.0f && (state.value_190 & 1u) != 0);
+                    command.angles[1] += float(right ? extras->add_right : extras->add_left);
                 }
                 if (extras->irregularity > 0) {
                     const float half = float(extras->irregularity) * 0.5f;
@@ -197,10 +200,6 @@ bool angle_stage(const GlobalConfig& global, const Config& config,
                 offset = std::abs(offset);
             if (override && override->body)
                 offset = override->body_value;
-            if (bindings.runtime)
-                bindings.runtime->side = offset > 0.0f   ? 1
-                                         : offset < 0.0f ? -1
-                                                         : ((state.value_190 & 1u) ? 1 : -1);
             blend_body_yaw({parameters.value_134, parameters.value_138, parameters.value_13c,
                             parameters.value_144, parameters.value_154},
                            {offset, minimum, maximum, base_yaw, player.feet_yaw_80,

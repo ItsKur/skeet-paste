@@ -171,7 +171,8 @@ DamageRayResult trace_damage_ray(BallisticEngine& engine, BallisticEntity source
     if (!result.hit.found)
         return result;
     trace_ballistic_bullet(engine, source, origin, result.hit.position, filter, bullet);
-    result.health_damage = bullet_health_damage(bullet.damage, result.hit.hitgroup, model);
+    if (bullet.trace.end == result.hit.position)
+        result.health_damage = bullet_health_damage(bullet.damage, result.hit.hitgroup, model);
     result.flags = bullet.flags;
     return result;
 }

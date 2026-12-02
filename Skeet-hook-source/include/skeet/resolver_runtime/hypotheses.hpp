@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace skeet::resolver_runtime {
 
@@ -25,6 +26,7 @@ struct HypothesisInput {
     float interval;
     std::uint32_t record_flags; // record +5C
     std::uint32_t moving; // animation state byte +108
+    std::optional<float> pre_flick_yaw{};
 };
 
 struct Hypothesis {

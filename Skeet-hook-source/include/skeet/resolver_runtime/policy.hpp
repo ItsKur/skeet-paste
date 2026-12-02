@@ -2,6 +2,7 @@
 #include "skeet/config.hpp"
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace skeet::resolver_runtime {
@@ -25,7 +26,7 @@ struct Options {
 };
 // Fixed resolver profile used by the ragebot. The per-setting menu controls were
 // removed; saved config values are still parsed for compatibility but ignored.
-inline constexpr Options fixed_profile{{2, 1, 2, 2, 2, 1, 1, 2, 2, 1, 1, 2, 0, 2, 60, 30}};
+inline constexpr Options fixed_profile{{2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 1, 2, 0, 2, 60, 30}};
 struct ResolverSettings {
     std::array<IntegerConfig, setting_count> cells = [] {
         std::array<IntegerConfig, setting_count> result{};
@@ -58,6 +59,7 @@ struct ResolverObservation {
     float pose = 0, playback = 0;
     bool grounded = true, has_pose = false, has_playback = false, discontinuity = false;
     std::array<Vote, signal_count> signals{};
+    std::optional<float> pre_flick_yaw;
 };
 struct ResolverDecision {
     unsigned attempt = 3;
@@ -99,6 +101,7 @@ struct RecordedDecision {
     int tick = -1, receive_tick = -1;
     ResolverDecision decision{};
     Options settings{};
+    std::optional<float> pre_flick_yaw;
 };
 struct PolicyState {
     Options settings{};
@@ -108,14 +111,13 @@ struct PolicyState {
     std::uintptr_t entity = 0;
     std::uint64_t identity = 0, epoch = 0, revision = 0, cached_revision = ~0ull;
     std::array<float, 16> yaws{};
-    unsigned yaw_count = 0, yaw_next = 0, misses = 0, hits = 0, total_misses = 0;
+    unsigned yaw_count = 0, yaw_next = 0, misses = 0;
     unsigned last_hit = 3, next_shot = 0;
     unsigned missed_mask = 0; // attempts that verified-missed since the last hit
 
     float last_hit_time = -1000;
     Vote impact{};
     float impact_time = -1000;
-    AntiAim logged_aa = AntiAim::unknown;
     std::array<FiredDecision, 64> shots{};
     std::array<RecordedDecision, 32> records{};
     unsigned next_record = 0;
@@ -124,6 +126,7 @@ struct PolicyState {
 };
 Movement classify_movement(const ResolverObservation&) noexcept;
 void reset_policy(PolicyState&) noexcept;
+void reset_policy_life(PolicyState&) noexcept;
 AntiAim classify_aa(const PolicyState&) noexcept;
 ResolverDecision resolve(PolicyState&, const ResolverObservation&, const Options&,
                          unsigned fallback_attempt) noexcept;
@@ -131,7 +134,7 @@ const FiredDecision* remember_shot(PolicyState&, int id, int command, int tick, 
                    unsigned record_attempt, int damage, int group, int receive_tick = -1) noexcept;
 bool tracked_shot(const PolicyState&, int id, int command, int tick) noexcept;
 bool feedback(PolicyState&, int id, int command, int tick, bool hit, unsigned reason,
-              int damage = 0, int group = 0, bool correct_target = true) noexcept;
+              int damage = 0, int group = 0) noexcept;
 bool body_aim(const Options&, int health, int body_damage) noexcept;
 const char* aa_name(AntiAim) noexcept;
 const char* movement_name(Movement) noexcept;

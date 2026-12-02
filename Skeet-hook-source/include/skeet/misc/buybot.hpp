@@ -26,6 +26,7 @@ struct BuybotSnapshot {
     int team = 0, armor = 0;
     int money = -1; // -1: netvar unresolved, affordability is not checked
     bool alive = false, buy_allowed = false, helmet = false, defuser = false;
+    bool knife_held = false; // the batch re-selects the knife when it is the active weapon
     std::array<std::uint16_t, 48> weapons{};
 };
 class BuybotState {
@@ -64,7 +65,7 @@ public:
         last_money_ = s.money;
         if (s.time > deadline_ || s.time < next_)
             return {};
-        next_ = s.time + 0.25;
+        next_ = s.time + 0.25; // retry gap only: the inventory needs a tick to acknowledge
         const auto has = [&](int id) {
             if (!id) return false;
             for (auto weapon : s.weapons)
@@ -73,44 +74,40 @@ public:
         };
         const bool ct = s.team == 3;
         using namespace BuybotUtility;
-        struct Want { std::string alias, alt; int price; bool owned, weapon; };
+        struct Want { int position, price; bool owned, weapon; };
         std::array<Want, 10> wants{};
         const auto weapon = [&](int index, int choice, auto& table) {
             if (choice <= 0 || choice >= static_cast<int>(std::size(table))) return;
             const auto& it = table[choice];
             const auto& ids = ct ? it.ct_ids : it.t_ids;
-            const char* alt = ct ? it.ct_alt : it.t_alt;
-            wants[index] = {ct ? it.ct_alias : it.t_alias, alt ? alt : "", it.price,
-                            has(ids[0]) || has(ids[1]) || has(ids[2]), true};
+            wants[index] = {it.position, it.price, has(ids[0]) || has(ids[1]) || has(ids[2]),
+                            true};
         };
         // Strict priority, top down: primary, secondary, then gear.
         weapon(0, p.primary, primaries);
         weapon(1, p.secondary, secondaries);
         if (p.utility & helmet)
-            wants[2] = {"vesthelm", {}, s.armor >= 100 ? 350 : 1000, s.armor >= 100 && s.helmet, false};
+            wants[2] = {33, s.armor >= 100 ? 350 : 1000, s.armor >= 100 && s.helmet, false};
         else if (p.utility & armor)
-            wants[2] = {"vest", {}, 650, s.armor >= 100, false};
-        if (p.utility & he) wants[3] = {"hegrenade", {}, 300, has(44), false};
-        if (p.utility & fire)
-            wants[4] = {ct ? "incgrenade" : "molotov", {}, ct ? 600 : 400, has(46) || has(48), false};
-        if (p.utility & smoke) wants[5] = {"smokegrenade", {}, 300, has(45), false};
-        if (p.utility & flash) wants[6] = {"flashbang", {}, 200, has(43), false};
-        if ((p.utility & defuser) && ct) wants[7] = {"defuser", {}, 400, s.defuser, false};
-        if (p.utility & taser) wants[8] = {"taser", {}, 200, has(31), false};
-        if (p.utility & decoy) wants[9] = {"decoy", {}, 50, has(47), false};
+            wants[2] = {32, 650, s.armor >= 100, false};
+        if (p.utility & he) wants[3] = {29, 300, has(44), false};
+        if (p.utility & fire) wants[4] = {26, ct ? 600 : 400, has(46) || has(48), false};
+        if (p.utility & smoke) wants[5] = {30, 300, has(45), false};
+        if (p.utility & flash) wants[6] = {28, 200, has(43), false};
+        if ((p.utility & defuser) && ct) wants[7] = {35, 400, s.defuser, false};
+        if (p.utility & taser) wants[8] = {34, 200, has(31), false};
+        if (p.utility & decoy) wants[9] = {27, 50, has(47), false};
+        std::string command;
         int budget = s.money;
         for (std::size_t i = 0; i < wants.size(); ++i) {
             const auto& w = wants[i];
-            if (w.alias.empty() || (confirmed_ >> i & 1)) continue;
+            if (!w.position || (confirmed_ >> i & 1)) continue;
             if (w.owned) { confirmed_ |= 1u << i; continue; }
-            if (w.weapon && p.cancel_unavailable && p.remember_blocked && blocked_.count(w.alias))
+            if (w.weapon && p.cancel_unavailable && p.remember_blocked &&
+                blocked_.count(w.position))
                 continue;
-            // Shared loadout slots (Five-SeveN/Tec-9/CZ75, Deagle/R8, ...): servers that do not
-            // remap the alias to the equipped item refuse it, so alternate with the slot's
-            // other alias. One alias per tick: never two purchases into the same slot.
-            const int tries = w.alt.empty() ? 3 : 6;
-            if (requests_[i] >= tries) { // refused while affordable: restricted by the server
-                if (w.weapon && p.cancel_unavailable) blocked_.insert(w.alias);
+            if (requests_[i] >= 3) { // refused while affordable: restricted by the server
+                if (w.weapon && p.cancel_unavailable) blocked_.insert(w.position);
                 continue;
             }
             if (s.money >= 0 && budget < w.price) {
@@ -118,48 +115,58 @@ public:
                 if (s.time - last_rise_ < 4.0) break;
                 continue;
             }
-            const bool use_alt = !w.alt.empty() && (requests_[i] & 1);
             ++requests_[i];
             budget -= w.price;
-            return "buy " + (use_alt ? w.alt : w.alias) + ";"; // one purchase per tick keeps the order strict
+            // Loadout position, never an alias: a slot shared by several weapons (Five-SeveN /
+            // Tec-9 / CZ75, Deagle / R8, M4A4 / M4A1-S, MP7 / MP5-SD) only accepts the alias of
+            // the item actually equipped in that slot, so the whole wishlist goes out by
+            // position, in one batch, in priority order.
+            const auto slot = std::to_string(w.position);
+            command += "buy " + slot + " " + slot + ";";
         }
-        return {};
+        // Every purchase takes the hands. Re-select the knife after the batch so holding it
+        // survives the buy.
+        if (!command.empty() && s.knife_held)
+            command += "slot3;";
+        return command;
     }
     // Whole-state reset (leaving the map) additionally forgets servers' refused items.
     void forget() noexcept { reset(); blocked_.clear(); }
 private:
+    // Loadout positions exactly as the game's own buy table defines them (the server.dll table
+    // that pairs every buy alias with its slot): SECONDARY0..4 = 2..6, SMG0..4 = 8..12,
+    // RIFLE0..5 = 14..19, HEAVY0..4 = 20..24, GRENADE0..4 = 26..30, EQUIPMENT0..4 = 32..36.
     struct Item {
-        const char* t_alias; const char* ct_alias;
+        int position;
         int t_ids[3]; int ct_ids[3]; int price;
-        const char* t_alt; const char* ct_alt; // same-slot fallback alias (null: none)
     };
     // Menu index -> item. Indices keep their meaning in saved configs; new ones are appended.
     static constexpr Item primaries[] = {
         {},
-        {"awp", "awp", {9}, {9}, 4750, nullptr, nullptr},
-        {"ssg08", "ssg08", {40}, {40}, 1700, nullptr, nullptr},
-        {"g3sg1", "scar20", {11}, {38}, 5000, nullptr, nullptr},
-        {"ak47", "m4a1", {7}, {16, 60}, 2700, nullptr, "m4a1_silencer"},
-        {"sg556", "aug", {39}, {8}, 3000, nullptr, nullptr},
-        {"mac10", "mp9", {17}, {34}, 1050, nullptr, nullptr},
-        {"negev", "negev", {28}, {28}, 1700, nullptr, nullptr},
-        {"mp7", "mp7", {33, 23}, {33, 23}, 1500, "mp5sd", "mp5sd"},
-        {"ump45", "ump45", {24}, {24}, 1200, nullptr, nullptr},
-        {"p90", "p90", {19}, {19}, 2350, nullptr, nullptr},
-        {"galilar", "famas", {13}, {10}, 2050, nullptr, nullptr},
-        {"xm1014", "xm1014", {25}, {25}, 2000, nullptr, nullptr},
-        {"nova", "nova", {35}, {35}, 1050, nullptr, nullptr},
-        {"m249", "m249", {14}, {14}, 5200, nullptr, nullptr},
+        {18, {9}, {9}, 4750},          // AWP
+        {16, {40}, {40}, 1700},        // SSG 08
+        {19, {11}, {38}, 5000},        // G3SG1 / SCAR-20
+        {15, {7}, {16, 60}, 2700},     // AK-47 / M4A4, M4A1-S
+        {17, {39}, {8}, 3000},         // SG 553 / AUG
+        {8, {17}, {34}, 1050},         // MAC-10 / MP9
+        {24, {28}, {28}, 1700},        // Negev
+        {9, {33, 23}, {33, 23}, 1500}, // MP7 / MP5-SD
+        {10, {24}, {24}, 1200},        // UMP-45
+        {11, {19}, {19}, 2350},        // P90
+        {14, {13}, {10}, 2050},        // Galil AR / FAMAS
+        {21, {25, 29}, {25}, 2000},    // XM1014 / Sawed-Off
+        {20, {35}, {35}, 1050},        // Nova
+        {23, {14}, {14}, 5200},        // M249
     };
     static constexpr Item secondaries[] = {
         {},
-        {"deagle", "deagle", {1, 64}, {1, 64}, 700, "revolver", "revolver"},
-        {"elite", "elite", {2}, {2}, 300, nullptr, nullptr},
-        {"p250", "p250", {36}, {36}, 300, nullptr, nullptr},
-        {"hkp2000", "hkp2000", {32, 61, 4}, {32, 61, 4}, 200, "glock", "usp_silencer"},
-        {"tec9", "fiveseven", {30, 63}, {3, 63}, 500, "cz75a", "cz75a"},
+        {6, {1, 64}, {1, 64}, 700},         // Desert Eagle / R8 Revolver
+        {3, {2}, {2}, 300},                 // Dual Berettas
+        {4, {36}, {36}, 300},               // P250
+        {2, {32, 61, 4}, {32, 61, 4}, 200}, // P2000 / USP-S / Glock
+        {5, {30, 63}, {3, 63}, 500},        // Tec-9 / Five-SeveN / CZ75-Auto
     };
-    std::set<std::string> blocked_;
+    std::set<int> blocked_;
     std::uintptr_t player_ = 0;
     int team_ = 0;
     unsigned confirmed_ = 0;

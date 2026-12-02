@@ -10,6 +10,7 @@
 #include "skeet/client/player_state.hpp"
 #include "skeet/players/state.hpp"
 #include <deque>
+#include <optional>
 
 namespace skeet::rage {
 struct ShotLogSettings;
@@ -69,12 +70,22 @@ struct ShotFeedbackNotice {
     std::uint32_t reason = 0;
     std::int32_t target = 0, hitgroup = 0, damage = 0;
 };
+struct ShotFeedbackEvidence {
+    std::uint32_t id, command;
+    bool fired = false;
+    bool death = false;
+    bool ambiguous = false;
+    unsigned impacts = 0;
+    RageVector impact{};
+    std::optional<events::ShotEvent> hurt;
+};
 struct ShotFeedbackState {
     explicit ShotFeedbackState(script::Bridge& shared_scripts) noexcept : scripts(shared_scripts) {}
     events::GameEventState events;
     script::Bridge& scripts;
     std::vector<ShotFeedbackRecord> pending;
     std::deque<ShotFireSnapshot> fire_snapshots;
+    std::vector<ShotFeedbackEvidence> evidence;
     // Native owner+64 count. The inferred-health view numbers its unused
     // slot zero from+5C; actual433ED9DA positions occupy slots1..10,+68..D3.
     // Only count==1/slot1 participates in inferred-health confirmation.
@@ -173,6 +184,7 @@ void classify_shot_ray(ShotFeedbackState&, ShotFeedbackRecord&, const RageVector
 // Complete 433240DD: expiry, captured timing, game-event grouping/matching,
 // ray reconstruction, hit/miss updates, death/life changes and inferred hits.
 void reconcile_shot_feedback(ShotFeedbackState&, ShotFeedbackRuntime&);
+void discard_unsent_shot(ShotFeedbackState&, client::PlayerStateCache&, std::int32_t original_command);
 // Required-live production forms used by the canonical BA8 owner. The
 // two-argument/value-projection forms above remain explicit fixture APIs.
 bool shot_record_expired(const ShotRecordView&, const client::PlayerState&, ShotFeedbackRuntime&,

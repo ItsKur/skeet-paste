@@ -45,9 +45,6 @@ struct AngleOverride {
     bool body = false;
     float body_value = 0.0f;
 };
-struct AngleExtrasRuntime {
-    std::int32_t side = 0; // sign of the last body offset (add yaw left/right)
-};
 template <class Body> struct AngleStageBindingsFor {
     ProximityEngine& proximity;
     EdgeEngine& edge;
@@ -63,7 +60,6 @@ template <class Body> struct AngleStageBindingsFor {
     std::int32_t jitter_ways = 3;
     const BuilderExtras* extras = nullptr;
     const AngleOverride* override = nullptr;
-    AngleExtrasRuntime* runtime = nullptr;
 };
 using AngleStageBindings = AngleStageBindingsFor<BodyYawFreestandingBindings>;
 using LiveAngleStageBindings = AngleStageBindingsFor<LiveBodyYawFreestandingBindings>;

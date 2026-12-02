@@ -6,6 +6,7 @@
 #include "skeet/animation/entity_update.hpp"
 #include "skeet/resolver_runtime/environment_entry.hpp"
 #include <vector>
+#include <optional>
 
 namespace skeet::client {
 struct PlayerState;
@@ -55,6 +56,10 @@ struct HistoryResolverUpdateBindings {
     const animation::AnimationUpdateEngine& animation;
     const resolver_runtime::EnvironmentEngine& environment;
 };
+void apply_policy(client::PlayerState& owner, void* player, void* animation_state,
+                  SimulationTickSpan span, std::uint32_t flags, float eye, float lower_body, float pose,
+                  std::optional<float> pre_flick,
+                  const HistoryResolverInput& input, const HistoryResolverUpdateBindings& b);
 struct HistoryResolverUpdateResult {
     float animation_publish_layer_weight; // native stack13AC, not an address
     float speed_fraction; // native stack1294, updated after each animation step

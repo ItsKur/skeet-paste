@@ -4,9 +4,9 @@ The per-setting resolver controls were removed from the menu. Enable
 **RAGE → Other → Anti-aim correction** to run the resolver with the fixed
 profile `resolver_runtime::fixed_profile` (`include/skeet/resolver_runtime/policy.hpp`):
 Hybrid mode, bruteforce after 2 resolver misses, adaptive AA classification,
-playback + pose formula, multi-offset side trace, weighted ensemble, session
+playback + pose formula, multi-offset side trace, weighted ensemble, persistent
 learning, adaptive disagreement weights, recency-weighted brute sequence,
-damage-weighted feedback, lethal body aim, logs and display off. Saved
+damage-weighted feedback, lethal body aim, level 2 logs and display off. Saved
 resolver values in old configs still load but are ignored. The sections below
 describe what each part of the profile does.
 Movement states are inferred internally, including an estimated slowwalk state.
@@ -24,9 +24,8 @@ evidence, and duplicate outcomes do not advance it. Shots retain their firing
 settings and source-record decision; player replacement and history resets
 invalidate old feedback. A successful hit resets the consecutive miss count.
 
-Learning defaults to **Persistent** for the new modes. **Off** and **Session**
-are also available. Persistent data uses validated Steam identities, not player
-slots; bots remain session-only. A versioned, checksummed `resolver.db` lives
+The fixed runtime profile selects **Persistent** learning. Database reads and writes use
+validated Steam identities. Bots learn within the session. A versioned, checksummed `resolver.db` lives
 beside the existing preset container. A background worker handles reads and
 atomic replacement. Entries expire after 30 days; storage retains at most
 1,024 players and 32 signatures per player. Invalid/incompatible data or I/O

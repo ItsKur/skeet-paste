@@ -12,7 +12,8 @@ bool command_eligible(const EligibilitySettings& settings, const EligibilityFram
                       const EligibilityBindings& bindings, std::uint32_t& flags) {
     flags = (flags & ~4u) | ((frame.flags >> 4) & 4u);
     if (!settings.enabled || (frame.secondary_flags & 4u) ||
-        (settings.pitch == 0 && settings.yaw == 0 && settings.body_yaw == 0))
+        (settings.pitch == 0 && settings.yaw == 0 && settings.body_yaw == 0 &&
+         !settings.defensive_angles))
         return false;
     if (guard.shared_player_available && guard.guard &&
         guard.current_time - guard.reference_time > 0.5f)

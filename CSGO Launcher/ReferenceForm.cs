@@ -248,6 +248,7 @@ namespace LegacyLauncher
             } catch (Exception ex) {
                 notice = "Load failed - see status and loader.log";
                 Log(ex.Message);
+                LogFile(ex.ToString());
             } finally {
                 starting = false;
                 operation.Dispose();

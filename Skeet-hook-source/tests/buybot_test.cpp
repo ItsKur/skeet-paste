@@ -45,10 +45,10 @@ void adapter_test() {
     runtime.offsets = {4, 8, 12, 64, 16, 20, 24, 25, 32};
     skeet::UserCommand command{};
     runtime.update(command);
-    check(issued == "buy awp;", "actual command-owner path executes with Rebuy fix disabled");
+    check(issued == "buy 18 18;", "actual command-owner path executes with Rebuy fix disabled");
     issued.clear(); time += .4f;
     runtime.update(command);
-    check(issued == "buy awp;", "actual adapter retries");
+    check(issued == "buy 18 18;", "actual adapter retries");
     issued.clear(); time += .4f;
     put(local, 64, std::uint32_t(1)); put(weapon, 32, std::uint16_t(9));
     runtime.update(command);
@@ -66,8 +66,17 @@ void adapter_test() {
         time += .4f; runtime.update(command);
         check(issued.empty(), "no local entity yet: nothing is bought");
         cell = local.data(); time += .4f; runtime.update(command);
-        check(issued == "buy awp;", "local entity appearing after construction is picked up");
+        check(issued == "buy 18 18;", "local entity appearing after construction is picked up");
         cell = nullptr; runtime.local_player_cell = nullptr;
+    }
+    {
+        // Holding the knife: the adapter resolves m_hActiveWeapon and the batch restores it.
+        runtime.offsets = {4, 8, 12, 64, 16, 20, 24, 25, 32, 0, 300};
+        runtime.buybot.forget(); put(local, 64, std::uint32_t(0));
+        put(local, 300, std::uint32_t(1)); put(weapon, 32, std::uint16_t(42));
+        issued.clear(); time += .4f; runtime.update(command);
+        check(issued == "buy 18 18;slot3;", "a held knife keeps the hands after the batch");
+        put(local, 300, std::uint32_t(0)); put(weapon, 32, std::uint16_t(0));
     }
     std::puts("PASS: x86 native adapter, engine-command ABI, inventory and config registration");
 }
@@ -87,30 +96,30 @@ int main() {
     check(bot.update(p, s).empty(), "wait for buy zone");
     const auto step = [&] { s.time += .3; return bot.update(p, s); };
     s.time = 15; s.buy_allowed = true;
-    auto cmd = bot.update(p, s);
-    check(cmd == "buy scar20;", "CT: primary first, one purchase per tick");
+    // Loadout positions: SCAR-20 slot 19, Deagle 6, helmet 33, incendiary 26, defuser 35.
+    const std::string batch = "buy 19 19;buy 6 6;buy 33 33;buy 26 26;buy 35 35;";
+    check(bot.update(p, s) == batch, "CT: the whole wishlist in one tick, in priority order");
     s.time += .1;
     check(bot.update(p, s).empty(), "throttle retries");
     s.time += .2;
-    check(bot.update(p, s) == "buy scar20;", "retry a not-yet-acknowledged purchase");
-    s.weapons[0] = 38;
-    check(step() == "buy deagle;", "secondary only after the primary is held");
-    s.weapons[1] = 1;
-    check(step() == "buy vesthelm;", "gear after weapons");
-    s.armor = 100; s.helmet = true;
-    check(step() == "buy incgrenade;", "gear in menu order");
-    s.weapons[2] = 48;
-    check(step() == "buy defuser;", "defuser last for CT");
-    s.defuser = true;
+    check(bot.update(p, s) == batch, "retry whatever the inventory has not acknowledged");
+    s.weapons[0] = 38; s.weapons[1] = 1; s.armor = 100; s.helmet = true;
+    check(step() == "buy 26 26;buy 35 35;", "acknowledged items drop out of the batch");
+    s.weapons[2] = 48; s.defuser = true;
     check(step().empty(), "inventory confirms success");
     s.weapons = {}; s.armor = 80;
     check(step().empty(), "never rebuy a thrown or dropped confirmed item");
-    bot.reset(); s.weapons = {}; s.team = 2; s.time = 30; s.armor = 0; s.helmet = false;
-    check(bot.update(p, s) == "buy g3sg1;", "T primary");
-    s.weapons[0] = 11; check(step() == "buy deagle;", "T secondary");
-    s.weapons[1] = 1; check(step() == "buy vesthelm;", "T armor");
-    s.armor = 100; s.helmet = true; check(step() == "buy molotov;", "T molotov");
-    s.weapons[2] = 46; check(step().empty(), "T omits defuser");
+    bot.reset(); s.weapons = {}; s.armor = 0; s.helmet = false; s.defuser = false; s.time = 25;
+    s.knife_held = true;
+    check(bot.update(p, s) == batch + "slot3;", "a held knife is re-selected after the batch");
+    s.knife_held = false;
+    bot.reset(); s.team = 2; s.time = 30;
+    check(bot.update(p, s) == "buy 19 19;buy 6 6;buy 33 33;buy 26 26;",
+          "T: the same loadout slots, no defuser");
+    s.weapons[0] = 11; s.weapons[1] = 1;
+    check(step() == "buy 33 33;buy 26 26;", "T inventory identities confirm the shared slots");
+    s.armor = 100; s.helmet = true; s.weapons[2] = 46;
+    check(step().empty(), "T molotov confirmed");
     s.weapons = {}; s.armor = 0; s.helmet = false;
     s.time = 50;
     check(bot.update(p, s).empty(), "bounded retry window");
@@ -131,11 +140,12 @@ int main() {
     check(bot.update(p, s).empty(), "invalid saved options cannot inject commands");
     bot.reset(); p.primary = 4; p.secondary = 5; p.utility = BuybotUtility::armor | BuybotUtility::helmet;
     s.armor = 0; s.helmet = false; s.weapons = {};
-    check(bot.update(p, s) == "buy m4a1;", "team rifle");
-    s.weapons[0] = 16; check(step() == "buy fiveseven;", "CT five-seven right after the rifle");
-    check(step() == "buy cz75a;", "refused five-seven retries the slot's CZ75 alias");
-    check(step() == "buy fiveseven;", "aliases alternate, one per tick");
-    s.weapons[1] = 63; check(step() == "buy vesthelm;", "CZ75 in the slot satisfies it");    s.armor = 100; s.helmet = true; check(step().empty(), "no duplicate armor");
+    check(bot.update(p, s) == "buy 15 15;buy 5 5;buy 33 33;", "rifle, shared pistol slot, helmet");
+    s.weapons[0] = 60;
+    check(step() == "buy 5 5;buy 33 33;", "the silenced M4 satisfies the rifle slot");
+    s.weapons[1] = 63;
+    check(step() == "buy 33 33;", "the CZ75 the shared slot actually gave satisfies it");
+    s.armor = 100; s.helmet = true; check(step().empty(), "no duplicate armor");
     bot.reset(); p.primary = 1; p.secondary = 0; p.utility = 0; s.weapons = {}; s.weapons[0] = 9;
     check(bot.update(p, s).empty(), "keep an existing selected primary");
     bot.reset(); s.weapons = {}; s.time = 100;
@@ -145,42 +155,46 @@ int main() {
     {
         BuybotState b;
         BuybotSelection q;
-        q.enabled = true; q.primary = 1; q.secondary = 3;
+        q.enabled = true; q.primary = 1; q.secondary = 3; // AWP slot 18, P250 slot 4
         q.cancel_unavailable = true; q.remember_blocked = true;
         BuybotSnapshot t{};
         t.time = 200; t.player = 7; t.team = 3; t.alive = true; t.buy_allowed = true; t.money = 16000;
+        t.weapons[1] = 36; // the P250 arrives, the AWP never does
         for (int n = 0; n < 3; ++n, t.time += .4)
-            check(b.update(q, t) == "buy awp;", "requests the primary while affordable");
-        check(b.update(q, t) == "buy p250;", "refused 3x -> primary dropped, secondary next");
+            check(b.update(q, t) == "buy 18 18;", "requests the primary while affordable");
+        check(b.update(q, t).empty(), "refused 3x -> the primary is dropped");
         b.reset(); t.weapons = {}; t.time = 300;
-        check(b.update(q, t) == "buy p250;", "blocked items remembered across rounds");
+        check(b.update(q, t) == "buy 4 4;", "blocked item remembered across rounds, the rest buys");
         b.forget(); t.time = 400;
-        check(b.update(q, t) == "buy awp;", "forget() clears blocked items");
+        check(b.update(q, t) == "buy 18 18;buy 4 4;", "forget() clears blocked items");
         // Pistol round: the rifle is out of reach, so after the grace period the pistol is bought.
-        b.reset(); t.time = 500; t.money = 800;
+        b.reset(); t.weapons = {}; t.time = 500; t.money = 800;
         check(b.update(q, t).empty(), "unaffordable primary holds lower priorities back");
         t.time = 502;
         check(b.update(q, t).empty(), "still waiting for funds");
         t.time = 504.5;
-        check(b.update(q, t) == "buy p250;", "primary skipped after the grace period");
+        check(b.update(q, t) == "buy 4 4;", "primary skipped after the grace period");
         t.money = 500; t.weapons[1] = 36; t.time = 505;
         check(b.update(q, t).empty(), "nothing else affordable");
         t.money = 5000; t.time = 506;
-        check(b.update(q, t) == "buy awp;", "late funds go to the primary first");
-        // Delayed round money: gear must not be bought around the missing primary.
+        check(b.update(q, t) == "buy 18 18;", "late funds go to the primary first");
+        // Delayed round money: gear must not be bought around an item still out of reach.
         b.reset(); t.weapons = {}; t.time = 600; t.money = 0;
         q.utility = BuybotUtility::he | BuybotUtility::smoke;
         check(b.update(q, t).empty(), "no funds yet");
         t.time = 601; t.money = 5000;
-        check(b.update(q, t) == "buy awp;", "funds arrive: primary before secondary and gear");
-        b.reset(); t.time = 700; t.money = -1; q.utility = 0;
-        check(b.update(q, t) == "buy awp;", "unknown money skips the affordability check");
+        check(b.update(q, t) == "buy 18 18;", "the AWP leaves too little for the pistol: gear waits");
+        b.reset(); t.weapons = {}; t.time = 700; t.money = 16000;
+        check(b.update(q, t) == "buy 18 18;buy 4 4;buy 29 29;buy 30 30;",
+              "full funds: primary, secondary and gear in one batch");
+        b.reset(); t.time = 750; t.money = -1; q.utility = 0;
+        check(b.update(q, t) == "buy 18 18;buy 4 4;", "unknown money skips the affordability check");
         q.cancel_unavailable = false; b.forget(); t.time = 800; t.money = 16000;
         for (int n = 0; n < 3; ++n, t.time += .4)
-            check(b.update(q, t) == "buy awp;", "cancel off keeps asking for the original");
-        check(b.update(q, t) == "buy p250;", "unconfirmed item no longer blocks the list");
+            check(b.update(q, t) == "buy 18 18;buy 4 4;", "cancel off keeps asking");
+        check(b.update(q, t).empty(), "three refusals end the attempts for this round");
         q.primary = 14; q.secondary = 0; b.forget(); t.time = 900; t.money = 16000;
-        check(b.update(q, t) == "buy m249;", "extended primary list");
+        check(b.update(q, t) == "buy 23 23;", "extended primary list");
     }
     std::puts("PASS: native buybot join/readiness/retry/inventory/lifecycle/team/option fixtures");
 }

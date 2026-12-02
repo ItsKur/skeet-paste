@@ -106,8 +106,7 @@ generate_rage_regular_hitbox_points(const RagePointGeneration& settings, std::ui
     std::vector<RageAimPoint> result;
     if (index >= local.size() || index >= hitboxes.size())
         return result;
-    const auto group_bit =
-        index == 11 || index == 12 ? 0x200u : 1u << (std::uint32_t(local[index].hitgroup) & 31u);
+    const auto group_bit = hitbox_group_bit(index, local[index].hitgroup);
     if (!(settings.regular_mask & group_bit))
         return result;
     const auto& hitbox = hitboxes[index];

@@ -24,9 +24,9 @@ struct ResolverLogEntry {
     bool feedback_timing = false;
 };
 inline const char* resolver_log_reason(std::uint32_t reason) noexcept {
-    constexpr const char* names[]{"unknown_or_resolver", "spread_or_obstruction", "prediction_error",
-                                  "death", "weapon_state_changed", "lag_compensation"};
-    return reason < 6 ? names[reason] : "none";
+    constexpr const char* names[]{"unknown_or_resolver", "spread", "prediction_error",
+                                  "death", "weapon_state_changed", "unconfirmed", "obstruction"};
+    return reason < 7 ? names[reason] : "none";
 }
 inline std::string format_resolver_log(const ResolverLogEntry& e) {
     std::array<char, 256> delta{};

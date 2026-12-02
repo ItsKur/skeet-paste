@@ -23,6 +23,8 @@ private:
     static void jitter_changed(void*, Widget&);
     static void body_changed(void*, Widget&);
     static void condition_changed(void*, Widget&);
+    static void yaw_base_changed(void*, Widget&);
+    static void override_changed(void*, Widget&);
     static void defensive_changed(void*, Widget&);
     static void extras_changed(void*, Widget&);
     void refresh_extras();
@@ -36,6 +38,7 @@ private:
     ComboBox* pitch_ = nullptr;
     ComboBox* body_ = nullptr;
     ComboBox* yaw_ = nullptr;
+    ComboBox* yaw_base_ = nullptr;
     ComboBox* jitter_ = nullptr;
     Slider* pitch_offset_ = nullptr;
     Slider* yaw_offset_ = nullptr;

@@ -1,6 +1,8 @@
 #include "skeet/menu/misc_menu.hpp"
 #include "skeet/misc/runtime.hpp"
 #include "skeet/misc/config.hpp"
+#include "skeet/misc/restriction_tests.hpp"
+#include "skeet/rage/resolver_diagnostics.hpp"
 #include <cstdio>
 #include <cstdlib>
 using namespace skeet;
@@ -12,6 +14,8 @@ void buybot_menu_test() {
     StandaloneConfigRegistries registry;
     misc::RebuyConfig settings;
     misc::initialize_rebuy_config(registry, settings);
+    misc::RestrictionTestConfig restriction_tests;
+    misc::initialize_restriction_test_config(registry, restriction_tests);
     std::array<BooleanConfig, 32> booleans{};
     std::array<IntegerConfig, 32> integers{};
     std::array<HotkeyConfig, 32> hotkeys{};
@@ -51,6 +55,18 @@ void buybot_menu_test() {
     WidgetIdentities identities;
     std::uint8_t tablet = 0;
     MiscellaneousMenu menu(tab, registry, identities, runtime, tablet, false);
+    auto* probe = dynamic_cast<ComboBox*>(menu.find(misc::restriction_test_hash));
+    require(probe && probe->value == reinterpret_cast<std::uint32_t*>(&restriction_tests.mode.value),
+            "restriction selector binds the persisted runtime setting");
+    require(restriction_tests.mode.value == 0, "restriction probes default off");
+    require(!menu.category().elements.empty() && menu.category().elements.front() == probe,
+            "restriction selector is first in Miscellaneous");
+    require(probe->options.size() == 5, "all four probes and Off are selectable");
+    probe->set_value(4);
+    require(restriction_tests.mode.value == 4, "menu selection reaches the live probe setting");
+    restriction_tests.mode.value = 2;
+    probe->config_loaded();
+    require(probe->selected_item == 2, "config reload restores selected probe");
     auto* toggle = dynamic_cast<Checkbox*>(menu.find(0xD8E1771D));
     auto* primary = dynamic_cast<ComboBox*>(menu.find(0x9F5D261F));
     auto* secondary = dynamic_cast<ComboBox*>(menu.find(0x290243C5));
@@ -66,4 +82,5 @@ void buybot_menu_test() {
     tab.config_loaded();
     require(primary->visible && secondary->visible && utility->visible, "config load restores visibility");
     std::puts("PASS: actual Misc buybot controls, setting binding and visibility chain");
+    rage::diagnostic_stop();
 }

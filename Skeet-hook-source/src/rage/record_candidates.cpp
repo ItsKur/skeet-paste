@@ -159,6 +159,8 @@ std::int32_t extrapolated_tick(const client::CommandFrame& frame, void* target,
     auto result = newest.simulation_tick;
     while (result < window.corrected || result < lower || result > upper) {
         const auto step = pattern[ordinal % count];
+        if (step <= 0)
+            break;
         receive_position = add(receive_position, step);
         const auto proposed = add(result, step);
         if (receive_position > now)
@@ -181,8 +183,15 @@ std::int32_t extrapolated_tick(const client::CommandFrame& frame, void* target,
     const auto budget_limit = bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
                                                    : bindings.prediction_limit.value();
     if (newest.simulation_tick < result &&
-        arrival_gap > record_freshness_allowance(ring, budget_limit))
+        arrival_gap > record_freshness_allowance(ring, budget_limit)) {
+        // Too old to forecast, but a target that stopped sending (charge /
+        // long hold) is still at its newest record on the server: shoot that
+        // record as-is while the hold is within what the server can withhold.
+        if (arrival_gap <= held_record_allowance(ring, budget_limit) &&
+            !(newest.flags & 0x200U))
+            return newest.simulation_tick;
         return -1;
+    }
     return result;
 }
 void append_masked_ticks(const lagcomp::RecordRing& ring, std::uint32_t mask, std::uint32_t maximum,
@@ -292,6 +301,30 @@ std::optional<std::int32_t> requested_pose_record_tick(const client::CommandFram
     const auto limit = bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
                                             : bindings.prediction_limit.value();
     return *age <= limit ? std::optional<std::int32_t>(std::int32_t(tick)) : std::nullopt;
+}
+std::optional<std::int32_t> held_pose_record_tick(const client::CommandFrame& frame, void* target,
+    const client::PlayerState& player, const RecordCandidateBindings& bindings) {
+    const auto& ring = player.history;
+    if (!ring.count || convar_integer(bindings.lag_compensation) == 0)
+        return std::nullopt;
+    const auto& newest = ring.at(0);
+    const auto index = engine::invoke<std::uint32_t>(static_cast<std::byte*>(target) + 8, 10);
+    if ((newest.header.flags & 0x300u) ||
+        !target_history_is_usable(player.native, ring, frame, index, bindings.interval))
+        return std::nullopt;
+    const auto received = lagcomp::sample_receive_tick(bindings.engine_client, bindings.receive_interval);
+    const auto budget = bindings.live_budget ? client::query_command_budget(*bindings.live_budget)
+                                             : bindings.prediction_limit.value_or(2);
+    const auto age = pose_receive_age(received, newest.header.receive_tick,
+                                     bindings.receive_interval, bindings.interval,
+                                     held_record_allowance(ring, budget));
+    if (!age || *age == 0)
+        return std::nullopt;
+    if (bindings.validate_record &&
+        (!lagcomp::record_time_valid(newest, candidate_timing(frame, bindings)) ||
+         !lagcomp::record_geometry_valid(newest)))
+        return std::nullopt;
+    return newest.header.simulation_tick;
 }
 void append_target_record_ticks(const client::CommandFrame& frame, void* target,
                                 client::PlayerState& player, std::uint32_t maximum,

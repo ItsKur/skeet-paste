@@ -2,6 +2,7 @@
 #include "skeet/resolver_runtime/database.hpp"
 #include "skeet/resolver_runtime/trace_support.hpp"
 #include "skeet/resolver_runtime/record_policy.hpp"
+#include "skeet/resolver_runtime/hypotheses.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -49,7 +50,9 @@ void modes_and_confidence() {
     o.signals[unsigned(Signal::pose)] = {};
     o.has_pose = false;
     check(!resolve(state, o, config, 2).applied, "Formula does not substitute trace for missing pose");
-    o.has_pose = true; o.pose = .9f;
+    o.has_pose = true; o.pose = .5f;
+    check(!resolve(state, o, config, 2).votes[unsigned(Signal::pose)].valid(), "neutral pose abstains");
+    o.pose = .97f;
     check(resolve(state, o, config, 2).attempt == 1, "Formula selects positive desync hypothesis");
     o.pose = std::numeric_limits<float>::quiet_NaN();
     check(!resolve(state, o, config, 2).applied, "nonfinite pose abstains");
@@ -73,7 +76,52 @@ void modes_and_confidence() {
     resolve(state, o, config, 2);
     check(state.next_record == before, "unchanged observations use decision cache");
     resolve(state, o, config, 1);
-    check(state.next_record != before, "fallback changes invalidate cache");
+    check(state.cached_fallback == 1 && state.next_record == before, "fallback changes recompute the same record");
+}
+void record_lifetime() {
+    PolicyState state;
+    auto config = options();
+    for (int frame = 0; frame < 60; ++frame) {
+        auto o = observation(10 + frame * 64 / 300);
+        o.time = 1 + float(frame) / 300;
+        resolve(state, o, config, 1);
+    }
+    check(state.next_record == 13, "200 ms of 300 fps observations retain one entry per tick");
+    auto final = state.observation;
+    ++final.receive_tick;
+    resolve(state, final, config, 2);
+    --final.receive_tick;
+    resolve(state, final, config, 1);
+    check(state.next_record == 14 &&
+          remember_shot(state, 2, 101, final.tick, final.tick, 1, 100, 1, final.receive_tick) &&
+          remember_shot(state, 3, 102, final.tick, final.tick, 2, 100, 1, final.receive_tick + 1),
+          "same simulation tick retains distinct receive keys without duplicate entries");
+    check(remember_shot(state, 1, 100, 10, 10, 4, 100, 1, 11) &&
+          feedback(state, 1, 100, 10, true, 0, 100, 1), "held record learns a hit from raw attempt four");
+    reset_policy_life(state);
+    auto respawn = observation(23);
+    respawn.discontinuity = true;
+    resolve(state, respawn, config, 0);
+    check(state.memory.signatures[0].states[0].hits[1] == 1 && !state.misses &&
+          !state.missed_mask && state.last_hit == 3 && !tracked_shot(state, 2, 101, final.tick) &&
+          !remember_shot(state, 1, 103, 10, 10, 4, 100, 1, 11),
+          "death preserves learned weights and discards per-life evidence");
+}
+void fixed_profile_miss_streak() {
+    PolicyState state;
+    unsigned previous_brute = 3;
+    const auto threshold = fixed_profile[Setting::miss_threshold];
+    for (int i = 0; i < threshold + 3; ++i) {
+        auto o = observation(10 + i);
+        const auto d = resolve(state, o, fixed_profile, 0);
+        check(d.brute == (i >= threshold), "brute starts at configured streak");
+        if (d.brute) {
+            check(d.attempt != previous_brute, "brute tries a different side after each miss");
+            previous_brute = d.attempt;
+        }
+        check(remember_shot(state, i, 100 + i, o.tick, o.tick, d.attempt, 100, 1, o.receive_tick) &&
+              feedback(state, i, 100 + i, o.tick, false, 0), "each side receives attributed feedback");
+    }
 }
 void feedback_and_identity() {
     PolicyState state;
@@ -96,7 +144,7 @@ void feedback_and_identity() {
     check(d.brute, "automatic bruteforce triggers exactly at miss threshold");
     remember_shot(state, 9, 109, 11, 11, d.attempt, 100, 1);
     check(feedback(state, 9, 109, 11, true, 0, 20, 2), "partial hit is accepted with reduced quality");
-    check(state.misses == 0 && state.hits == 1, "hit clears consecutive misses");
+    check(state.misses == 0 && state.last_hit == d.attempt, "hit clears consecutive misses");
     const auto& s = state.memory.signatures[0];
     check(s.states[0].hits[d.attempt] > .09f && s.states[0].hits[d.attempt] < .11f,
           "damage and mismatched hitgroup reduce hit weight");
@@ -104,7 +152,7 @@ void feedback_and_identity() {
     o = observation(12); o.entity = 0x2000;
     resolve(state, o, config, 0);
     check(!feedback(state, 10, 110, 11, true, 0, 100, 1), "slot reuse rejects late feedback");
-    check(!state.hits && !state.misses && state.yaw_count == 1, "replacement clears session evidence");
+    check(state.last_hit == 3 && !state.misses && state.yaw_count == 1, "replacement clears session evidence");
     const auto epoch = state.epoch;
     o = observation(1); o.entity = 0x2000;
     resolve(state, o, config, 0);
@@ -229,6 +277,12 @@ void persistence() {
     }
     check(ready && loaded.identity == p.identity && loaded.signatures[0].states[0].hits[1] == 5,
           "validated identity learning survives restart");
+    PolicyState state;
+    auto o = observation();
+    o.identity = p.identity;
+    const auto d = resolve(state, o, fixed_profile, 0);
+    check(state.memory_loaded && d.votes[unsigned(Signal::memory)].valid(),
+          "fixed runtime profile loads persisted learning");
     database_stop();
     { std::ofstream corrupt(path, std::ios::binary | std::ios::trunc); corrupt << "bad"; }
     const auto failures = database_health().failed;
@@ -332,8 +386,22 @@ void misses_survive_choke_changes() {
     check(d.brute && d.attempt == hit_side, "bruteforce rotation starts from the side that last hit");
 }
 int main() {
+    HypothesisInput input{};
+    input.maximum_yaw = 58;
+    input.minimum_yaw = -58;
+    input.eye_yaw = 90;
+    input.record_flags = 8;
+    input.pre_flick_yaw = 0;
+    const auto shifted = solve_hypotheses(input);
+    input.pre_flick_yaw.reset();
+    check(solve_hypotheses(input)[1].yaw == 90, "unanchored central hypothesis follows the record");
+    input.eye_yaw = 0;
+    const auto expected = solve_hypotheses(input);
+    for (unsigned i = 0; i < shifted.size(); ++i)
+        check(shifted[i].yaw == expected[i].yaw, "all three shot hypotheses use the pre-flick anchor");
+
     modes_and_confidence(); feedback_and_identity(); movement_and_classifier(); body_and_settings();
-    matrix_selection(); misses_survive_choke_changes();
+    matrix_selection(); misses_survive_choke_changes(); record_lifetime(); fixed_profile_miss_streak();
     persistence(); persistence_boundaries();
     std::puts("PASS: resolver modes, confidence, feedback, identity, classification, body aim and persistence");
 }

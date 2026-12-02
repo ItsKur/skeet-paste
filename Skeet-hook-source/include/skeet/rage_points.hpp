@@ -7,6 +7,7 @@ struct RageAimPoint {
     float scale;
     std::int32_t hitgroup;
     std::uint32_t flags;
+    std::int32_t hitbox = -1;
 };
 struct RagePointGeneration {
     RageVector origin;

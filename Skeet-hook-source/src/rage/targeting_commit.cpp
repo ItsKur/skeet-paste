@@ -1,3 +1,4 @@
+#include "targeting_pipeline_detail.hpp"
 #include "skeet/rage/targeting_commit.hpp"
 #include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/menu/misc_menu.hpp"
@@ -241,6 +242,8 @@ bool complete_seed_hit(BallisticEngine& engine, const FinalHitchanceSample& inpu
                 filter.minimum_damage = 1;
                 trace_ballistic_bullet(engine, input.source, input.origin, hit.position, filter, query);
             }
+            if (query.trace.end != hit.position)
+                continue;
             // Retaining the starting armor for each pellet is a lower bound if
             // earlier pellets exhaust it. Never invent damage from an averaged ray.
             if (input.damage_model) {
@@ -337,20 +340,11 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                                                   engine, input.source, input.origin,
                                                   hit.position, filter, query);
                                           }();
-                if (damage > 0) {
+                if (damage > 0 && query.trace.end == hit.position) {
                     const auto& target = input.legacy_target;
-                    // A trace that reached the record hit carries unscaled damage;
-                    // one stopped early on a live player already applied its
-                    // hitgroup multiplier.
-                    const auto gap = subtract(query.trace.end, hit.position);
-                    const bool reached = length(gap) < 0.5f;
-                    const auto scale =
-                        reached ? hitgroup_damage_scale(target.armor, target.helmet, hit.hitgroup,
-                                                        query.weapon_id, query.armor_ratio)
-                                : 1.0f;
-                    const auto pellets = std::max<std::uint32_t>(1U, query.reserved);
-                    const auto total = damage_lower_bound(query.damage * scale) *
-                                       std::int32_t(pellets);
+                    const auto total = final_bullet_damage(query.damage, query.armor_ratio,
+                        std::bit_cast<std::int32_t>(query.reserved), query.weapon_id,
+                        hit.hitgroup, target.armor, target.helmet);
                     if (total > 0 && total >= input.minimum_damage)
                         successes = 1;
                 }
@@ -432,8 +426,10 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                                               *input.live_bindings, engine, input, point, query)
                                         : trace_ballistic_bullet(engine, input.source, input.origin,
                                                                  point, filter, query);
-                const auto scaled = _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
-                if (damage <= 0 || scaled < input.minimum_damage)
+                const auto pellet_damage =
+                    _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
+                const auto total = rage_detail::signed_word(std::uint32_t(pellet_damage) * query.reserved);
+                if (damage <= 0 || total <= 0 || total < input.minimum_damage)
                     successes = 0;
             }
         }
@@ -863,47 +859,22 @@ TargetShotChoice select_target_for_shot(TargetBatch& batch,
                                         std::uint32_t context_flags, std::uint32_t weapon_flags,
                                         std::int32_t weapon_id, float chance_floor,
                                         float point_penalty) {
-    if (!batch.count)
-        return {};
     const auto* context = evaluations.empty() ? nullptr : evaluations.front().context;
     const bool experimental = context && (context->full_seed_hitchance ||
         (context->damage_context && context->damage_context->enabled));
-    if (!experimental && (context_flags & 0x10U) && weapon_id == 64 && (weapon_flags & 0x40U)) {
-        batch.candidates[0]->primary.chance = 1.0f;
-        return {batch.candidates[0], 0};
-    }
-    for (std::size_t i = 0; i != batch.count; ++i) {
-        auto& candidate = *batch.candidates[i];
-        float chance = 1.0f;
-        if (experimental || (context_flags & 0x10U)) {
-            const auto& evaluation = evaluations[i];
-            const auto evaluate = [&] {
-                return evaluate_target_hitchance(*evaluation.context, candidate, *evaluation.record,
-                                                 evaluation.minimum_damage,
-                                                 evaluation.minimum_chance, chance);
-            };
-            if (!evaluate()) {
-                if (!(weapon_flags & 0x400U) || !(candidate.flags & 8U))
-                    continue;
-                candidate.flags &= ~8U;
-                candidate.primary = candidate.alternate_first;
-                if (!evaluate()) {
-                    if (!(candidate.flags & 0x10U))
-                        continue;
-                    candidate.flags &= ~0x10U;
-                    candidate.primary = candidate.alternate_second;
-                    if (!evaluate())
-                        continue;
-                }
-            }
-        }
-        const auto effective = (candidate.primary.flags & 0x20U) ? chance * point_penalty : chance;
-        if (!(chance_floor >= effective)) {
-            candidate.primary.chance = chance;
-            return {&candidate, i};
-        }
-    }
-    return {};
+    const bool final_check = (context_flags & 0x10U) != 0;
+    const bool revolver_shortcut =
+        !experimental && final_check && weapon_id == 64 && (weapon_flags & 0x40U);
+    return targeting_detail::select_ranked_point(
+        batch, experimental || final_check, revolver_shortcut, (weapon_flags & 0x400U) != 0,
+        chance_floor, point_penalty,
+        [&](const TargetCandidate& trial, const TargetCandidate&, std::size_t ordinal,
+            float& chance) {
+            const auto& evaluation = evaluations[ordinal];
+            return evaluate_target_hitchance(*evaluation.context, trial, *evaluation.record,
+                                             evaluation.minimum_damage,
+                                             evaluation.minimum_chance, chance);
+        });
 }
 
 MovementAngles target_aim_angles(const RageVector& point, const RageVector& origin,

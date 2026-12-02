@@ -35,6 +35,7 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 - Test status: port tests 14/14 pass (`skeet_rage_record_hold_tests` is new). They cover pure policy only (allowances, lag-comp window, body fallback selection); NOT the engine-bound pipeline, so nothing about in-game firing is tested.
 
 **Source-confirmed**
+- Issue #3 (2026-12-02, `02048d8+wip`): the former impact range check could independently discard a raw attempt counter above two. The working tree compares normalized sides in `rage/shot_feedback.cpp`. Status: Implemented-unverified.
 - `record_freshness_allowance` = last observed choke step+1 (floor 2). A target with no prior choke that suddenly stops sending gets 2 ticks. Past that: `extrapolated_tick` (rage/record_candidates.cpp) returned -1, `capture_extrapolated_record` fallback failed, `single_target.cpp` returned no ticks -> no candidate.
 - Held records are not caught by the `firing_readiness.cpp` forecast gate: it applies only to points flagged 0x30 (extrapolated 0x10 / alternative-modeled 0x20 via `prepare_target_record_policy`); an un-extrapolated held record carries neither. `near_tick` is Valve's lag-comp window test (`|correct-(tickcount-targettick)|>0.2`, source-sdk-2013 `player_lagcompensation.cpp` StartLagCompensation) and only gates the not-yet-ready-weapon branch, never a ready weapon.
 - Server: outside the window the client tick is replaced by `now-correct`, and BacktrackPlayer takes the first record with simtime <= target time, so a target whose newest record is older than that is shot at its newest record. Applicability to CS:GO is by SDK-2013 analogy; CS:GO's own server code was not available.
@@ -50,6 +51,7 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 - Verified in source and offline fixtures, 2026-12-01, ed6627e+wip. Acquisition keeps the bounded forecast and newest eligible held pose on the same command. Final selection tries body and record alternatives before moving down the ranked targets. Record validation remains configurable.
 - The configured damage threshold is shared by scan and commit. Refined points and buffered repairs are traced again. A queued shot keeps its original command and ID when its geometry is repaired.
 - The resolver waits for shot evidence and learns from a miss only when the observed ray supports a pose-dependent explanation. HOLD logs summarize consecutive commands with the same reason.
+- 2026-12-01, `02048d8+wip`. Session `1733324462236575` commands `83883` through `83887` tested chest only. Command `83888` selected stomach on the same record. `select_rage_points` dropped admitted points from other groups when a regular body point won. It now retains a different-hitgroup point when an alternate slot is available and the current alternatives cover only the primary group. `skeet_rage_record_hold_tests` fails for regular and safe chest primaries before the fix and passes after. The scan log lacks the discarded points, so same-command stomach hitchance remains unverified in game.
 - Unresolved in-game. The existing archive cannot establish qualifying ticks or provide the before/after scan-time and hit comparison.
 
 **Defensive AA (issue #4)**
@@ -79,12 +81,42 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 - Delay shot (`firing_readiness.cpp`): re-arms only with choke 0 and `last_delay_marker+1 != marker`; it cannot fire twice in a row, but repeats when the following tick's shot fails on its own. Not shown to be the blocker.
 - Peek-profile logging (`SKEET_RAGE_PROFILE`) records which gate held each tick (`no_point`/`final_reject`/`delay_or_retained`/`not_ready`); `RAGE_NOFIRE` (SKEET_DIAGNOSTICS) records record flags and branch state per no-fire command. Together they capture the unresolved rage decisions.
 
+### KB-009 — Buybot: shared loadout slots refuse weapon aliases (Five-SeveN)
+- Status: **Verified in game by the user**, 2026-12-02. Offline tests and the DLL link passed at `02048d8+wip`.
+- Symptom: the Buybot bought everything except the "Tec-9 / Five-SeveN / CZ" secondary.
+- Evidence, game binaries (not docs): `scripts/items/items_game.txt` gives `weapon_fiveseven`,
+  `weapon_tec9` and `weapon_cz75a` all `item_sub_position "secondary3"` with
+  `item_shares_equip_slot "1"`. `buy <alias>` on a shared slot only succeeds for the item
+  actually equipped in that loadout slot, so `buy fiveseven` is refused whenever the CZ75 is
+  the equipped secondary3 (and vice versa). The same applies to Deagle/R8, M4A4/M4A1-S,
+  MP7/MP5-SD, XM1014/Sawed-Off, Galil/FAMAS and the default pistols.
+  `fiveseven`, `cz75a`, `revolver` and `mp5sd` are not even present as strings in `server.dll`;
+  its alias table uses the 1.6 name `fn57`.
+- Fix: the buybot now buys by **loadout position**, `buy <pos> <pos>`, which is the mechanism
+  skeet's own Rebuy fix already used (`src/misc/rebuy_fix.cpp` numeric buy). Positions come from
+  the server.dll table that pairs each alias with its slot: SECONDARY0..4 = 2..6,
+  SMG0..4 = 8..12, RIFLE0..5 = 14..19, HEAVY0..4 = 20..24, GRENADE0..4 = 26..30,
+  EQUIPMENT0..4 = 32..36. A position buys whatever the player has equipped there, so no alias,
+  no per-team alias and no fallback alias is needed.
+- Also changed: the whole wishlist goes out as one command batch per tick instead of one item
+  per 0.25 s, and a held knife is restored with a trailing `slot3;` so purchases do not take the
+  hands. `skeet_buybot_tests` (policy, adapter ABI, menu) pass; DLL links.
+- The user confirmed the buybot changes work in game. The report did not specify individual purchase scenarios.
+
 ### KB-007 - HvH.gg Essentials restrictions and manual probes
-- Status: **Source verified; server bypass unresolved**, 2026-11-30. External revision `e63b2a5e77606281e72f47c8c3c9faabec37b84e`; local `ed6627e+wip`.
+- Status: **Source verified in full; server bypass unresolved**, updated 2026-12-02. External revision `e63b2a5e77606281e72f47c8c3c9faabec37b84e`; local `ed6627e+wip`.
 - Evidence: [plugin source](https://github.com/HvH-gg/CSGO-Essentials/blob/e63b2a5e77606281e72f47c8c3c9faabec37b84e/addons/sourcemod/scripting/hvhgg_csgo_essentials.sp), `OnPlayerRunCmd`/`OnPlayerRunCmdPost`: living-player roll forced zero; fake-duck restriction only clears bullrush; no explicit finite-angle check. No confirmed live-player bypass. SDK-2013 validation is comparative evidence only.
 - Selector: first in Miscellaneous, hash `0x9A020101`, defaults Off. Roll control, NaN pitch/yaw, standalone duck cycle. User reported original probes ineffective; old strip-only mode never initiated crouching. Replacement holds/releases duck for 0.5 s, caps choke at min(budget,14), pauses in air/jump/attack/use. Angle probes run after phase8.
 - Logging starts on selection/config reload: `skeet-restriction-tests.log` in game working directory, or existing diagnostic log. `RESTRICTION_SELECT`, `RESTRICTION_TEST`, `RESTRICTION_FINAL` include test names, immediate status changes, periodic samples, skip reasons, before/after angles, raw/saved angle bits, NaN flags, checksum, choke/send and observed local duck. Final capture is not server acceptance.
 - Validation: DLL/all-source link check built; restriction-probe and buybot/menu tests pass, including log cadence/transitions, command isolation, duck cycle and config round trips. Menu fixture logs verified on disk. In-game fix validation pending; no cvar detection.
+- Per-restriction verdict from the full plugin source (read verbatim 2026-12-02, same external rev). Four of the five are airtight against anything a client can put in a usercmd; only fake duck has a design gap, and it is off by default:
+  - `hvh_restrict_untrusted_angles` (default 1): **saturating clamps, not wraps** - pitch `>89 -> 89`, yaw `>180 -> 180`, roll `>90 -> 90`. A yaw outside +/-180 therefore collapses to exactly +/-180, which is a loud tell rather than a wrap. Harmless for us: `normalize_movement_angle` (`src/movement/steering_math.cpp:74`) wraps, and `src/anti_aim/angles.cpp:12` uses `std::remainder(v, 360)`, so our yaw is always in range and never meets the clamp. NaN is false for both `>` and `<`, so NaN pitch/yaw passes all three clamps untouched - that is why `nan_pitch`/`nan_yaw` exist, and why they must run after phase 8 (our own normalizer maps NaN to 0).
+  - `hvh_restrict_body_lean` (default 1): `if (angles[2] != 0.0) angles[2] = 0.0;`. NaN `!= 0.0` is **true**, so NaN roll is zeroed too - a `nan_roll` probe would be pointless. `OnPlayerRunCmdPost` copies `v_angle[2]` through unchanged, so the pre-hook is the only roll kill, and there is no client-side write path to `v_angle`. **Airtight.**
+  - `hvh_restrict_extended_angles` (default 1): `OnPlayerRunCmdPost` only (credited to `r4klatif/extended-angle-fix`); writes `v_angle` <- (`m_angEyeAngles[0]`, `m_angEyeAngles[1]`, previous `v_angle[2]`). Moot locally - extended yaw was dropped 2026-11-26.
+  - `hvh_restrict_fake_duck` **defaults to `0`**, i.e. off unless the operator enables it, and when on it only clears `IN_BULLRUSH`. A negative `duck_without_bullrush` result therefore proves nothing until the cvar is known to be `1`.
+  - `hvh_restrict_ax` (default 1): the `// ax fix` branch forces Prop_Data `m_bLagCompensation` back to 1 on every live cmd, so any clear is re-set each tick. The source never defines "AX", and the property is server-side with no client write path. **Airtight** through the cmd path.
+- Every branch sits behind `if(!IsPlayerAlive(client)) return Plugin_Continue;` - nothing is restricted while dead. For a live player `OnPlayerRunCmd` returns `Plugin_Changed` unconditionally, so SourceMod writes back every out-param each tick whether or not a clamp fired.
+- **Cvar detection needs no code**: all five are `FCVAR_NOTIFY | FCVAR_REPLICATED`, so the live values are readable straight from the client console (`hvh_restrict_fake_duck`, `hvh_restrict_body_lean`, ...). Read them before running a probe; in-hook auto-detection is still unimplemented.
 ### KB-008 — Lua trial port: what only the game can settle
 - Component: `lua/extended_yaw.lua`, `lua/persistence_extras.lua` (D-007). Status: **Implemented-unverified**, 2026-12-01, `ed6627e+wip`. Tracked in `docs/session/ACTIVE.md`.
 - Offline suites pass under the pinned LuaJIT, so install/take-over/uninstall all execute for real; the host stubs the in-process ffi address restrictions, so it proves nothing about the live hook.
@@ -92,3 +124,28 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 - **Unresolved** — whether CS:GO writes CLC_Move `num_new_commands` after the serialise loop. If before, raising the stack local does nothing and the tail is dropped silently.
 - **Unresolved** — the `client.dll` `WriteUsercmd` signature match; whether the tail desyncs beyond the 60° body limit; whether pose parameter 12 is the landing one on this build; ladder speed and LBY-breaker interval feel.
 - To try: copy `lua/*.lua` into the game working directory under `lua\`, enable them in the menu script list, use the Lua tab.
+
+### KB-010 — Anti-aim settings that silently did nothing
+- Component: anti-aim. Status: **Implemented-unverified** (2026-12-02). Audit of `src/anti_aim/`.
+- Fixed port/logic bugs: `angles.cpp` "Add yaw" read `AngleExtrasRuntime::side`, written only inside
+  the body-yaw block, so it added 0 whenever Body yaw was Off — it now takes the side from the yaw
+  modifier's own sign (parity breaks a tie); the struct and its global are gone.
+  `extras_modifier` case 6 (Range + Rotate) divided the phase by 5 instead of 4, so `range_min` was
+  unreachable (stock `apply_yaw_jitter` case 6 uses 4; pinned by `anti_aim_builder_test`).
+  `command_owner.cpp` LC breaker "Can't shoot" computed `ticks(next_attack - sim - 1.0f)` —
+  one *second* (≈64 ticks) inside the time→tick conversion instead of one tick, so it only ever
+  fired for AWP/SSG. Now `ticks(next_attack - sim) - 1`.
+- `restrict_switch` returned true immediately on `exploit < 0`, so "Delay tick" was inert without
+  Double tap / On shot AA. The exploit gate is removed; the parameter went with it.
+- Menu: "Freestanding body yaw" is hidden unless Yaw base = At targets, because
+  `body_freestanding.cpp:solve_covered_body` returns false on `yaw_mode_2c != 1` and only the
+  shot-command animation solve is left. Ticking "Override global" on a state that was never
+  configured now inherits Global instead of leaving every mode Off (`AntiAimMenu::override_changed`;
+  it skips a state whose pitch/yaw/body cell is already set).
+- Deliberately unchanged: `active_exploit` maps tick-shift mode 3 (Fake peek) to -1, so defensive
+  anti-aim and the LC breaker stay off during Fake peek — confirmed intended 2026-12-02.
+  Per-condition cells (stock numbers *and* the modifier/body extras) are still only read when
+  Override global is set; that is the "configure the state, then activate it" workflow, and making
+  the extras condition-local would let their zero defaults override Global with no Default sentinel.
+- Not verified: no in-game test. Angles changed, so Add yaw, Range+Rotate, LC breaker and Delay tick
+  all need a live HvH check. `skeet_anti_aim_builder_tests` pass; `skeet_client.dll` links clean.

@@ -47,6 +47,7 @@ struct AcquisitionEvaluation {
     std::uint32_t body_disabler_reasons = 0; // native candidate+B8
     std::uint32_t ballistic_evaluations = 0; // native candidate+E8
     bool extrapolated = false;
+    bool held = false;
     lagcomp::RebuildUsage rebuild_usage{};
     PoseForecastStatus forecast_status = PoseForecastStatus::no_request;
     std::int32_t extrapolation_ticks = 0;
@@ -150,12 +151,14 @@ void prepare_and_submit_target_records(PreambleState&, PreambleResult&, Acquisit
                                        std::span<const std::int32_t> ticks,
                                        const AcquisitionTargetSettings&,
                                        std::uint32_t descriptor_flags,
+                                       std::optional<std::int32_t> held,
                                        const AcquisitionRecordBindings&);
 // Concrete native enqueue/direct branch43354663..43354703 and its duplicated
 // single-target block. Queued worker43406EE0 observes the canonical previous
 // target mask before deciding whether to execute the full scanner.
 void submit_acquisition_scan(AcquisitionStorage&, PreambleState&, ScanContext&, void* target_player,
                              std::uint32_t slot, std::uint32_t descriptor_flags,
+                             const client::CommandFrame&,
                              const ui::SettingsMenuValues&);
 // Complete nonempty-job drain4335473E..43354793, using the recovered36-byte
 // dispatcher and this module's actual source worker. The live checkbox is

@@ -16,6 +16,7 @@ void reset_rage_state(const RageResetBindings& bindings) noexcept { //4340BCDA
     bindings.state.evaluation_count = 0;
     bindings.state.frame_count = 0;
     bindings.state.frame_first = 0;
+    bindings.state.hold = {};
     publish_command_animation_angles(bindings.pending_angles, -1, {0.0f, 0.0f, 0.0f});
 }
 

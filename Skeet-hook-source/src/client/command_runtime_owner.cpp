@@ -12,6 +12,7 @@
 #include "skeet/engine/hook_runtime_owner.hpp"
 #include "skeet/engine/netvar_initialization.hpp"
 #include "skeet/misc/config.hpp"
+#include "skeet/misc/restriction_tests.hpp"
 #include "skeet/rage/settings.hpp"
 #include <stdexcept>
 
@@ -79,6 +80,7 @@ struct CommandRuntimeOwner::Data {
     CommandTrigonometry trigonometry;
 
     struct Complete {
+        misc::RestrictionTestLogState restriction_log;
         CommandEntryBindings entry;
         CommandAcceptedBindings accepted;
         CommandCreateMoveBindings bindings;
@@ -123,7 +125,7 @@ struct CommandRuntimeOwner::Data {
                   state.transition,
                   state.storage.data().native_cell<PredictionHistoryOwner*>(0x434759B4u),
                   restricted,
-                  refresh},
+                  refresh, &state.configuration.restriction_tests(), &restriction_log},
               bindings{entry, accepted, state.storage.empty_ticks(), rejected}, runtime{bindings} {}
     };
     std::unique_ptr<Complete> completed;

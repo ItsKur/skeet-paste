@@ -27,15 +27,19 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -ToolchainRo
 The scripts in `lua/` are not part of the DLL build; they are loaded at runtime by `src/script/`. Test them offline against the hook's own pinned interpreter:
 
 1. Build the host once (needs `build/native-core-x86/luajit-x86/src/libluajit.a`, produced by a normal build): compile `tools/lua_host.c` with the LLVM-MinGW `i686-w64-mingw32-clang`, `-I build/native-core-x86/luajit-x86/src`, linking `libluajit.a`. The four `skeet_lua_*` guard symbols are stubbed in that file; without them the link fails on undefined symbols.
-2. From the DLL source directory: `lua_host.exe tests/lua/extended_yaw_test.lua tests/lua lua/extended_yaw.lua` and `lua_host.exe tests/lua/extras_test.lua tests/lua lua/persistence_extras.lua`. Both print a `== ... passed` line; any failure is an assert.
+2. From the DLL source directory, one command per suite: `lua_host.exe tests/lua/<name>_test.lua tests/lua lua/<script>.lua` — `extended_yaw_test`/`extended_yaw`, `extras_test`/`persistence_extras`, `anti_afk_test`/`anti_afk`. Each prints a `== ... passed` line; any failure is an assert.
 
 `tests/lua/skeet_stub.lua` holds the script-API stand-ins and re-declares the `setup_command` struct from `src/script/compat.cpp` — keep the two in step. The extended-yaw test builds a fake `CInput`, a `VClient018` vtable and a `bf_write` frame, so the hook install, the packet take-over and the uninstall all run for real; the guard stubs mean the host does **not** reproduce the in-process ffi address restrictions.
+
+Verified in source (2026-12-02): `setup_command` does **not** fire while the local player is a spectator. `command_player_restricted` (`src/client/command_orchestrator.cpp:41`) returns true for `MOVETYPE_OBSERVER` (10), so the pipeline takes the restricted-player path and returns before phase 2. Spectator-time script features must hang off `pre_render` instead, and write angles with `client.camera_angles(pitch, yaw)`, which is a setter when given arguments (`src/script/client_queries.cpp:107`). `lua/anti_afk.lua` is the worked example.
 
 Verified behaviour of LuaJIT's ffi here: assigning a Lua boolean to a `uint32_t:1` bitfield works (`true`→1), and reading one yields a number, so command buttons compare against `1`, not `true`.
 
 ## Archived shot reports
 
 From the DLL source directory, run `python tools/resolver_report.py "<game dir>" --command <original command number>` to see matching decision and feedback events across retained log segments. Rows with a remapped command keep their original shot identity. A health change alone leaves a shot unconfirmed.
+
+**Verified offline** 2026-12-02, `0867712+wip`. With `--last`, the command report and weapon audit use the last appearance of each session in the retained segments, ordered by file modification time. Preserve modification times when copying segments. Numeric session IDs mix the clock and process ID and can rank older sessions ahead of newer ones. In session `1784492222421880`, both `--command 5850 --last 1` variants now recover the remap to 5858 and the obstruction classification. The audit also shows two recorded impacts.
 
 **Verified** 2026-12-01, `ed6627e+wip`. The summary treats archived `MISS reason=unconfirmed` rows as unconfirmed and lets a later `HIT` resolve the shot. In session `1812043338907006`, `--last 1 --trace` reports 44 hits, two classified misses, 54 unconfirmed outcomes, and 21 death outcomes across 121 shots. The displayed hit rate uses the 46 aim-relevant outcomes. `python -B tests/resolver_report_test.py` covers the legacy log format. The capture's `HEALTH` build ID differs from the ID embedded in the current `native-core-x86` DLL and recorded in `resolver-source-id.txt`.
 

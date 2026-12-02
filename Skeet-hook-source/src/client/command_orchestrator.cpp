@@ -1,4 +1,7 @@
 #include "skeet/client/command_orchestrator.hpp"
+#include "skeet/misc/restriction_tests.hpp"
+#include "skeet/rage/resolver_diagnostics.hpp"
+#include "skeet/client/command_checksum.hpp"
 #include "skeet/client/command_capture_runtime_owner.hpp"
 #include "skeet/client/target_refresh_runtime_owner.hpp"
 #include "skeet/client/prediction_history_owner.hpp"
@@ -10,6 +13,21 @@
 namespace skeet::client {
 namespace {
 CommandCreateMoveRuntime* create_move_runtime;
+bool sample_restriction_log(const CommandAcceptedBindings& bindings, const Command& command,
+                             const char* status) noexcept {
+    const int mode = bindings.restriction_tests ? bindings.restriction_tests->mode.value : 0;
+    if (bindings.restriction_test_log)
+        return bindings.restriction_test_log->sample(mode, command.number, status);
+    return mode && command.number > 0 && (std::uint32_t(command.number) & 31u) == 0;
+}
+void log_restriction_skip(const CommandAcceptedBindings& bindings,
+                           const Command& command, const char* reason) noexcept {
+    if (sample_restriction_log(bindings, command, reason))
+        rage::diagnostic("RESTRICTION_TEST", false,
+                         "cmd=%d mode=%d test=%s status=%s server_result=not_measured",
+                         command.number, bindings.restriction_tests->mode.value,
+                         misc::restriction_test_name(bindings.restriction_tests->mode.value), reason);
+}
 template <class T> T field(const void* object, std::ptrdiff_t offset) noexcept {
     T value;
     std::memcpy(&value, static_cast<const std::byte*>(object) + offset, sizeof value);
@@ -159,6 +177,7 @@ std::uint8_t run_accepted_command_pipeline(const CommandAcceptedBindings& bindin
                                    globals.scheduler_flags, entities, saved_entities);
     };
     if (command_player_restricted(player, bindings.player_gates)) {
+        log_restriction_skip(bindings, command, "skipped_restricted_player");
         prediction::TimeScope restricted_time(time_targets(globals), prediction_paused(globals),
                                               *globals.interval,
                                               player_tick_base(player, bindings.player_gates));
@@ -180,6 +199,7 @@ std::uint8_t run_accepted_command_pipeline(const CommandAcceptedBindings& bindin
     *globals.current_time =
         static_cast<float>(player_tick_base(player, bindings.player_gates)) * *globals.interval;
     if (std::bit_cast<std::uint32_t>(command.tick) == 0x7F7FFFFFu) {
+        log_restriction_skip(bindings, command, "skipped_sentinel_command");
         refresh_sentinel_target(bindings, player, command);
         command_time.restore();
         finish();
@@ -202,6 +222,11 @@ std::uint8_t run_accepted_command_pipeline(const CommandAcceptedBindings& bindin
         std::bit_cast<std::int32_t>(std::uint32_t(query_command_budget(bindings.budget)) - 1u);
     frame.choke_limit_fc = bindings.order.query_limit(initial_limit);
     const auto physical = bindings.capture.recapture(player);
+    const bool restriction_duck_prepared = bindings.restriction_tests &&
+        misc::prepare_restriction_duck(
+            *bindings.restriction_tests, command,
+            (field<std::uint32_t>(player, physical.offsets.common.player_flags) & 1u) != 0,
+            *globals.interval, *globals.choked, frame.choke_limit_fc, send);
     const auto timing = sent_timing(bindings);
     const auto capture = bindings.capture.capture(physical, timing);
     const auto captured =
@@ -243,7 +268,63 @@ std::uint8_t run_accepted_command_pipeline(const CommandAcceptedBindings& bindin
     bindings.order.frame_phase(8, frame, player, command);
     restore_command_prediction_cache(frame.flags, player, physical.offsets.common, captured.bones);
     command_time.restore();
+    bool restriction_log_final = false;
+    if (bindings.restriction_tests) {
+        const auto original_angles = command.angles;
+        const auto original_buttons = command.movement.buttons;
+        misc::apply_restriction_test(*bindings.restriction_tests, command);
+        const auto mode = bindings.restriction_tests->mode.value;
+        const auto buttons = command.movement.buttons;
+        const bool grounded = (frame.player_flags_f8 & 1u) != 0;
+        const char* status = "unknown_mode";
+        switch (static_cast<misc::RestrictionTest>(mode)) {
+        case misc::RestrictionTest::off: status = "off"; break;
+        case misc::RestrictionTest::roll_45: status = "roll_45_written"; break;
+        case misc::RestrictionTest::nan_pitch: status = "nan_pitch_written"; break;
+        case misc::RestrictionTest::nan_yaw: status = "nan_yaw_written"; break;
+        case misc::RestrictionTest::duck_without_bullrush:
+            status = restriction_duck_prepared ? "duck_cycle_prepared" : "duck_cycle_blocked";
+            if (!grounded) status = "skipped_airborne";
+            else if (buttons & 2u) status = "skipped_jump";
+            else if (frame.choke_limit_fc < 1) status = "skipped_no_choke_budget";
+            break;
+        }
+        if (buttons & 1u) status = "skipped_attack";
+        else if (buttons & 2048u) status = "skipped_attack2";
+        else if (buttons & 32u) status = "skipped_use";
+        restriction_log_final = sample_restriction_log(bindings, command, status);
+        if (restriction_log_final) {
+            rage::diagnostic("RESTRICTION_TEST", false,
+                "cmd=%d mode=%d test=%s status=%s before_angles=%.3f,%.3f,%.3f "
+                "out_angles=%.3f,%.3f,%.3f before_buttons=%08x out_buttons=%08x "
+                "duck_button=%u bullrush=%u choked=%d limit=%d send=%u grounded=%u "
+                "observed_local_duck=%.3f server_result=not_measured",
+                command.number, mode, misc::restriction_test_name(mode), status,
+                double(original_angles[0]), double(original_angles[1]), double(original_angles[2]),
+                double(command.angles[0]), double(command.angles[1]), double(command.angles[2]),
+                unsigned(original_buttons), unsigned(buttons), unsigned((buttons & 4u) != 0),
+                unsigned((buttons & 0x400000u) != 0), *globals.choked, frame.choke_limit_fc,
+                unsigned(send), unsigned(grounded),
+                double(field<float>(player, physical.offsets.common.duck_amount)));
+        }
+    }
     finish();
+    if (restriction_log_final)
+        rage::diagnostic("RESTRICTION_FINAL", false,
+            "cmd=%d test=%s angle_bits=%08x,%08x,%08x saved_bits=%08x,%08x,%08x "
+            "nan=%u,%u,%u saved_match=%u engine_send=%u checksum=%08x server_result=not_measured",
+            command.number, misc::restriction_test_name(bindings.restriction_tests->mode.value),
+            unsigned(std::bit_cast<std::uint32_t>(command.angles[0])),
+            unsigned(std::bit_cast<std::uint32_t>(command.angles[1])),
+            unsigned(std::bit_cast<std::uint32_t>(command.angles[2])),
+            unsigned(std::bit_cast<std::uint32_t>(command.saved_angles[0])),
+            unsigned(std::bit_cast<std::uint32_t>(command.saved_angles[1])),
+            unsigned(std::bit_cast<std::uint32_t>(command.saved_angles[2])),
+            unsigned(std::isnan(command.angles[0])), unsigned(std::isnan(command.angles[1])),
+            unsigned(std::isnan(command.angles[2])),
+            unsigned(std::memcmp(command.angles.data(), command.saved_angles.data(),
+                                 sizeof(command.angles)) == 0),
+            unsigned(engine_send), unsigned(source_command_checksum(command)));
     return false;
 }
 std::uint8_t process_create_move_command(const CommandCreateMoveBindings& bindings,
@@ -259,6 +340,7 @@ std::uint8_t process_create_move_command(const CommandCreateMoveBindings& bindin
     if (entry.path == CommandPath::engine_return)
         return entry.original_result;
     if (entry.path == CommandPath::empty_tick) {
+        log_restriction_skip(accepted, command, "skipped_empty_tick");
         if (accepted.free_look) {
             const CommandAngleBindings view{accepted.globals.engine_client,
                                             accepted.globals.prediction,
@@ -276,6 +358,7 @@ std::uint8_t process_create_move_command(const CommandCreateMoveBindings& bindin
     }
     accepted.order.phase0(player, command);
     if (command_player_rejected(player, accepted.player_gates)) {
+        log_restriction_skip(accepted, command, "skipped_rejected_player");
         if (command.number % 3 == 0)
             update_rejected_player(player, bindings.rejected_update);
         return entry.original_result;

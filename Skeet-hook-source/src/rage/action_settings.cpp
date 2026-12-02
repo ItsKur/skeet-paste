@@ -4,45 +4,21 @@
 #include <immintrin.h>
 #include "action_detail.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/rage_damage.hpp"
 #include "../rage_math.hpp"
 #include "../rage_point_math.hpp"
 
 namespace skeet::rage::action_detail {
 namespace {
-std::int32_t add(std::int32_t a, std::int32_t b) noexcept {
-    return std::bit_cast<std::int32_t>(std::uint32_t(a) + std::uint32_t(b));
-}
 std::int32_t minimum_damage(const client::CommandFrame& frame, void* target, std::int32_t raw,
                             std::uint32_t flags) {
-    if (raw >= 100)
-        return add(engine::invoke<std::int32_t>(target, 122), add(raw, -100));
-    if (raw != 0) {
-        const auto limit = engine::invoke<std::int32_t>(target, 122);
-        const auto capped = limit < raw ? limit : raw;
-        return capped < 1 ? 1 : capped;
-    }
+    const auto health = engine::invoke<std::int32_t>(target, 122);
+    if (raw != 0)
+        return rage_minimum_damage(raw, health, flags, 0.0f, 0);
     auto* weapon = reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
     const auto factor = engine::invoke<float>(weapon, 433, std::int32_t(0));
-    const auto health = add(engine::invoke<std::int32_t>(target, 122), 1);
-    float value = float(health > 10 ? health : 10) * factor;
-    if (!(flags & 4U))
-        value *= 1.25f;
-    value = minimum_number(value, float(engine::invoke<std::int32_t>(weapon, 431)) - 1.0f);
-    value = maximum_number(value, 1.0f);
-    auto result = _mm_cvttss_si32(_mm_set_ss(value + 0.5f));
-    const auto shots =
-        rage_detail::shots_to_kill(engine::invoke<std::int32_t>(target, 122), result);
-    if (shots > 1) {
-        const auto quotient = engine::invoke<std::int32_t>(target, 122) / shots;
-        const auto quartered = std::bit_cast<std::int32_t>(std::uint32_t(quotient) << 2);
-        const auto reduced = add(quartered / 3, 1);
-        if (reduced < result)
-            result = reduced;
-    }
-    const auto current = engine::invoke<std::int32_t>(target, 122);
-    if (result > current)
-        result = current;
-    return result < 1 ? 1 : result;
+    const auto limit = engine::invoke<std::int32_t>(weapon, 431);
+    return rage_minimum_damage(raw, health, flags, factor, limit);
 }
 }
 void prepare_settings(const client::CommandFrame& frame, void* target, std::uint32_t entity,

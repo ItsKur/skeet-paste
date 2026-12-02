@@ -92,7 +92,7 @@ struct TargetBatch {
 // 4336070E..43360869, copying all 14 dwords of each selected point into the
 // candidate. Unassigned primary/alternate slots retain their previous bytes.
 void select_target_points(TargetCandidate&, std::span<const TargetPoint>,
-                          std::uint32_t priority_mask);
+                          std::uint32_t priority_mask, bool prefer_head = false);
 struct TargetRecordPolicy {
     RageBodyAimPolicy body;
     std::uint32_t evaluation_flags;

@@ -24,6 +24,7 @@ struct CachedHistoryFrame {
     void* animation_state = nullptr;
     float animation_speed_fraction = 0;
     SimulationTickSpan ticks{};
+    bool airborne_rollback = false;
 };
 // Complete per-player4340D000..4340D24A, including the dead/suppressed clear
 // exit4341695A..43416991. Caller already passed player/info/dormancy gates.

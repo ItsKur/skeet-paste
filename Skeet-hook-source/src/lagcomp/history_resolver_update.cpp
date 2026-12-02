@@ -3,6 +3,7 @@
 #include "skeet/client/player_state.hpp"
 #include "skeet/lagcomp/packet_capture.hpp"
 #include "skeet/lagcomp/prediction_scope.hpp"
+#include "skeet/lagcomp/receive_timing.hpp"
 #include "skeet/resolver.hpp"
 #include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/resolver_runtime/trace_support.hpp"
@@ -57,8 +58,10 @@ resolver_runtime::Vote trace_side(void* player, int mode, float eye_yaw,
     for (auto& score : scores) score /= samples;
     return resolver_runtime::trace_support(scores);
 }
+} // namespace
 void apply_policy(client::PlayerState& owner, void* player, void* animation_state,
-                  SimulationTickSpan span, std::uint32_t flags, float eye,
+                  SimulationTickSpan span, std::uint32_t flags, float eye, float lower_body, float pose,
+                  std::optional<float> pre_flick,
                   const HistoryResolverInput& input, const HistoryResolverUpdateBindings& b) {
     using namespace resolver_runtime;
     if (!b.configuration.resolver_settings) return;
@@ -68,17 +71,20 @@ void apply_policy(client::PlayerState& owner, void* player, void* animation_stat
     const auto& native = owner.native;
     ResolverObservation o;
     o.entity = reinterpret_cast<std::uintptr_t>(player);
-    o.tick = span.last; o.receive_tick = b.entity.command_tick; o.choke = span.count;
+    o.tick = span.last; o.choke = span.count;
+    // Keyed with the same clock capture_record_fields stamps on the record; the local
+    // command tick never matched, so no shot was ever tracked and no decision applied.
+    o.receive_tick = sample_receive_tick(b.entity.engine, b.entity.receive_interval);
     o.discontinuity = (flags & 1u) != 0;
-    o.time = b.current_time; o.eye = eye;
+    o.time = b.current_time; o.eye = eye; o.pre_flick_yaw = pre_flick;
     o.feet = std::bit_cast<float>(native.capture_field_180);
     o.max_yaw = input.maximum_yaw;
     const auto velocity = read<Vector>(player, b.entity.offsets.velocity);
     o.speed = std::hypot(velocity[0], velocity[1]);
     o.duck = read<float>(player, b.entity.offsets.duck_amount);
     o.grounded = (read<std::uint32_t>(player, b.entity.offsets.player_flags) & 1u) != 0;
-    o.lby = read<float>(player, b.entity.offsets.field_a2a8247f);
-    o.pose = read<float>(player, b.fields.pose_parameters_1caaf0a8 + 11 * sizeof(float));
+    o.lby = lower_body;
+    o.pose = pose;
     o.has_pose = std::isfinite(o.pose);
     const auto* layers = static_cast<const std::byte*>(player) + b.entity.offsets.animation_layers;
     if (read<int>(layers, 0xC) > 6 && read<const void*>(layers, 0)) {
@@ -101,9 +107,12 @@ void apply_policy(client::PlayerState& owner, void* player, void* animation_stat
         if (trace.valid()) o.signals[unsigned(Signal::trace)] = trace;
     }
     else if (settings[Setting::trace]) o.signals[unsigned(Signal::trace)] = policy.observation.signals[unsigned(Signal::trace)];
+    if (policy.entity && (policy.identity != o.identity || o.discontinuity))
+        rage::diagnostic("RESOLVER_RESET", false, "target=%d tick=%d identity_changed=%d discontinuity=%d",
+                         index, o.tick, int(policy.identity != o.identity), int(o.discontinuity));
     const auto d = resolve(policy, o, settings, fallback);
     // Preserve explicit player overrides and shot-angle records.
-    if (b.player_table[input.player_table_offset + 5] || (flags & 5u)) {
+    if (b.player_table[input.player_table_offset + 5] || (flags & 1u) || ((flags & 4u) && !pre_flick)) {
         policy.decision.applied = false;
         policy.decision.trackable = false;
         auto& record = policy.records[(policy.next_record + policy.records.size() - 1) % policy.records.size()];
@@ -117,12 +126,14 @@ void apply_policy(client::PlayerState& owner, void* player, void* animation_stat
     owner.native.resolver_slots[mode].attempt = std::uint8_t(d.attempt);
     write(&owner.native, 0xA2, std::uint8_t(d.attempt));
     write(animation_state, 0x80, d.yaw);
-    if (d.attempt) write(player, b.entity.offsets.eye_angles + 4,
-                         std::remainder(eye + (d.attempt == 1 ? -120.0f : 120.0f), 360.0f));
+    if (d.attempt || pre_flick)
+        write(player, b.entity.offsets.eye_angles + 4,
+              std::remainder(pre_flick.value_or(eye) +
+                             (d.attempt == 1 ? -120.0f : d.attempt == 2 ? 120.0f : 0.0f), 360.0f));
     if (settings[Setting::logs] == 2) {
         rage::diagnostic("POLICY", false,
-            "target=%d tick=%d mode=%d state=%s aa=%s attempt=%u support=%.3f brute=%d reason=%s",
-            index, o.tick, int(settings.mode()), movement_name(d.movement), aa_name(d.aa),
+            "target=%d tick=%d recv=%d mode=%d state=%s aa=%s attempt=%u support=%.3f brute=%d reason=%s",
+            index, o.tick, o.receive_tick, int(settings.mode()), movement_name(d.movement), aa_name(d.aa),
             d.attempt, d.confidence, int(d.brute), d.reason);
         rage::diagnostic("POLICY_SIGNALS", false,
             "target=%d tick=%d eye=%.2f feet=%.2f yaw_limit=%.2f pose=%.3f playback=%.3f choke=%d "
@@ -135,6 +146,7 @@ void apply_policy(client::PlayerState& owner, void* player, void* animation_stat
             d.votes[6].attempt, d.votes[6].weight, d.signature);
     }
 }
+namespace {
 float absolute(float value) noexcept {
     return std::bit_cast<float>(std::bit_cast<std::uint32_t>(value) & 0x7FFFFFFFu);
 }
@@ -167,6 +179,13 @@ float clamp_unit(float value) noexcept {
 }
 float convar(const void* value) noexcept {
     return std::bit_cast<float>(read_prediction_convar(const_cast<void*>(value)));
+}
+float pre_shot_pitch(const client::NativePlayerStateLayout& state, const HistoryResolverUpdateBindings& bindings) {
+    return read<float>(&state, 0x1C4) - convar(bindings.recoil_scale_convar) * read<float>(&state, 0x150);
+}
+bool flicked(const client::NativePlayerStateLayout& state, float previous_pitch) {
+    return absolute(normalize(read<float>(&state, 0x1A8) - previous_pitch)) > 10.0f ||
+           absolute(normalize(read<float>(&state, 0x1AC) - read<float>(&state, 0x1BC))) > 10.0f;
 }
 float local_time(const HistoryResolverUpdateBindings& bindings) noexcept {
     if (!bindings.local_time_entity || !*bindings.local_time_entity)
@@ -661,16 +680,8 @@ void step_stock_animation(client::PlayerState& owner, void* player, void* animat
             current.lower_body_yaw = read<float>(&state, 0x118);
             current.angles[1] = read<float>(&state, 0x1AC);
         } else if (tick == shot_tick && tick == pre_shot_tick) {
-            const auto old_pitch =
-                read<float>(&state, 0x1C4) -
-                convar(bindings.recoil_scale_convar) * read<float>(&state, 0x150);
-            const auto pitch_delta = read<float>(&state, 0x1A8) - old_pitch;
-            bool replace = !std::isnan(pitch_delta) && absolute(normalize(pitch_delta)) > 10.0f;
-            if (!replace) {
-                const auto yaw_delta = read<float>(&state, 0x1AC) - read<float>(&state, 0x1BC);
-                replace = !std::isnan(yaw_delta) && absolute(normalize(yaw_delta)) > 10.0f;
-            }
-            if (replace) {
+            const float old_pitch = pre_shot_pitch(state, bindings);
+            if (flicked(state, old_pitch)) {
                 current.angles[0] = old_pitch;
                 current.angles[1] = read<float>(&state, 0x1BC);
             }
@@ -998,9 +1009,21 @@ update_history_resolver(client::PlayerState& owner, void* player, void* animatio
     const auto saved_lower_body = read<float>(player, bindings.entity.offsets.field_a2a8247f);
     const auto previous_yaw = read<float>(animation_state, 0x80);
     if (resolve) {
+        // Publication follows this call. For a new tick, sample the incoming pose before replay.
+        const auto pose = owner.history.count && owner.history.at(0).header.simulation_tick == span.last
+            ? owner.history.at(0).animation.pose_parameters[11]
+            : read<float>(player, bindings.fields.pose_parameters_1caaf0a8 + 11 * sizeof(float));
+        std::optional<float> pre_flick;
+        if ((flags & 4u) && shot_tick != -1 && !bindings.shot_angles_active &&
+            flicked(owner.native, pre_shot_pitch(owner.native, bindings))) {
+            const auto yaw = read<float>(&owner.native, 0x1BC);
+            if (std::isfinite(yaw)) pre_flick = yaw;
+        }
         choose_resolver_yaw(owner, player, animation_state, span, shot_tick, flags, input, scratch,
                             bindings);
-        apply_policy(owner, player, animation_state, span, flags, saved_yaw, input, bindings);
+        if (span.count > 0)
+            apply_policy(owner, player, animation_state, span, flags, saved_yaw, saved_lower_body,
+                         pose, pre_flick, input, bindings);
         const auto yaw = read<float>(player, angles + 4);
         if (saved_yaw != yaw)
             write(player, angles + 4, normalize(yaw));

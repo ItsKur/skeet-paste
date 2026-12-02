@@ -3,7 +3,6 @@
 #include "skeet/rage/scanning_geometry.hpp"
 #include "skeet/rage/scanning_chance.hpp"
 #include "skeet/rage/damage_model.hpp"
-#include <optional>
 
 namespace skeet::rage::scan_detail {
 struct Model {
@@ -26,16 +25,18 @@ struct ProjectedPoint {
     std::int32_t hitbox = -1, hitgroup = -1;
     bool found = false;
 };
-ProjectedPoint project(const ScanContext&, const Geometry&, const RageVector&, float range,
-                       std::optional<std::int32_t> priority_hitgroup = std::nullopt);
+ProjectedPoint project(const ScanContext&, const Geometry&, const RageVector&, float range);
+bool projected_hit_allowed(const ProjectedPoint&, const Geometry&, const RageHitboxMasks&,
+                           bool safe) noexcept;
 inline bool precise_damage(const ScanContext& context) {
     return context.damage_context && context.damage_context->enabled;
 }
-DamageRayResult damage_ray(const ScanContext&, BallisticEntity, const Geometry&,
-                            const RageVector& direction, const BallisticQuery&, bool safe,
-                            std::optional<std::int32_t> priority_hitgroup = std::nullopt);
+std::int32_t traced_point_damage(const ScanContext&, BallisticEntity, const Geometry&,
+                                 const ProjectedPoint&, BallisticQuery&, bool safe);
 float minimum_multiplier(const ScanPolicy&, std::int32_t health, std::int32_t damage,
                          std::int32_t hitgroup, std::int32_t weapon_id) noexcept;
+float safe_damage_multiplier(const ScanPolicy&, std::int32_t health, float per_pellet_damage,
+                             std::uint32_t pellets, std::int32_t hitgroup) noexcept;
 RageSpreadBasis spread_basis(const RageVector&) noexcept;
 RageHitchance normal_chance(const ScanContext&, void* player, const Geometry&,
                             const RageSpreadBasis&, float range, std::int32_t hitgroup,

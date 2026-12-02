@@ -45,18 +45,10 @@ void acquire_multiple_targets(PreambleState& state, PreambleResult& preamble,
         body.weapon_flags = state.weapon_flags;
         body.weapon = reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
         probe_body_aim(frame, settings, target, body);
-        const TargetPredictionBindings prediction{body,
-                                                  bindings.prediction.record_selection,
-                                                  bindings.prediction.engine_trace,
-                                                  bindings.prediction.local_maximum_speed,
-                                                  bindings.prediction.scheduler_flags,
-                                                  bindings.prediction.command};
-        refine_acquisition_minimum_damage(frame, target, *cached, settings, prediction,
-                                          bindings.records.bone_runtime);
         auto ticks = acquisition_target_ticks(frame, target, *cached, settings, preparation,
                                               bindings.record_candidates);
         prepare_and_submit_target_records(state, preamble, storage, target, *cached, ticks.values,
-                                          settings, ticks.descriptor_flags, bindings.records);
+                                          settings, ticks.descriptor_flags, ticks.held, bindings.records);
     }
     finish_target_acquisition(state, storage, bindings.jobs, players, bindings.maximum_clients,
                               bindings.records.settings_menu);

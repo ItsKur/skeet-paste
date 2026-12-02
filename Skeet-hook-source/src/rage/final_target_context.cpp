@@ -221,6 +221,20 @@ bool evaluate_final_target(client::CommandFrame& frame, PreambleState& state,
     const bool full_seed_hitchance = bindings.full_seed_hitchance();
     const bool precise_samples = precise_damage || full_seed_hitchance;
     const bool validates_records = bindings.validates_records();
+    const auto minimum_damage = std::bit_cast<std::int32_t>(evaluation.settings.words[5]);
+    const auto minimum_chance = std::bit_cast<float>(evaluation.settings.words[6]);
+    chance = 0;
+    if (candidate.primary.damage <= 0 || candidate.primary.damage < minimum_damage ||
+        !std::isfinite(minimum_chance) || minimum_chance < 0.0f || minimum_chance > 1.0f)
+        return false;
+    auto& scan = bindings.scan;
+    auto* target = engine::invoke<void*>(scan.targeting.entity_list, 3, candidate.entity_index);
+    if (!target || (evaluation.target_handle != UINT32_MAX &&
+                    *engine::invoke<const std::uint32_t*>(target, 2) != evaluation.target_handle))
+        return false;
+    const auto* cached = scan.players.find(candidate.entity_index);
+    if (cached && !cached->airborne_rollback.allows_record(evaluation.record.header.receive_tick))
+        return false;
     if (validates_records) {
         const auto& history = *bindings.history;
         const lagcomp::HistoryTickTiming timing{
@@ -232,23 +246,14 @@ bool evaluate_final_target(client::CommandFrame& frame, PreambleState& state,
         if (!player || !experimental_target_valid(
                            candidate, evaluation.record, player->history, timing, frame.origin_dc,
                            frame.spread_d0, frame.inaccuracy_c4,
-                           std::bit_cast<std::int32_t>(evaluation.settings.words[5]),
-                           std::bit_cast<float>(evaluation.settings.words[6]))) {
-            chance = 0;
+                           minimum_damage, minimum_chance)) {
             return false;
         }
     }
-    const bool stock_revolver_bypass = (context_flags & 0x10U) && frame.weapon_id_d8 == 64 &&
-                                       (frame.flags & 0x40U);
-    if (!precise_samples && ((frame.flags & 0x4000U) ||
-        (validates_records && (!(context_flags & 0x10U) || stock_revolver_bypass)))) {
+    if (!precise_samples && (frame.flags & 0x4000U)) {
         chance = 1.0f;
         return true;
     }
-    auto& scan = bindings.scan;
-    auto* target = engine::invoke<void*>(scan.targeting.entity_list, 3, candidate.entity_index);
-    if (!target)
-        return false;
     std::unique_ptr<CompleteSpread> complete;
     if (precise_samples) {
         if ((precise_damage && !scan.damage_context->valid) || !bindings.preamble) {
@@ -311,9 +316,7 @@ bool evaluate_final_target(client::CommandFrame& frame, PreambleState& state,
         .damage_context = scan.damage_context,
         .complete_spread = complete.get(),
     };
-    return evaluate_target_hitchance(context, candidate, evaluation.record,
-                                     std::bit_cast<std::int32_t>(evaluation.settings.words[5]),
-                                     std::bit_cast<float>(evaluation.settings.words[6]), chance,
-                                     producer);
+    return evaluate_target_hitchance(context, candidate, evaluation.record, minimum_damage,
+                                     minimum_chance, chance, producer);
 }
 } // namespace skeet::rage

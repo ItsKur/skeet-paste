@@ -22,6 +22,7 @@
 #include "skeet/esp/model_color_config.hpp"
 #include "skeet/misc/config.hpp"
 #include "skeet/misc/no_fall_damage.hpp"
+#include "skeet/misc/restriction_tests.hpp"
 #include "skeet/rage/settings.hpp"
 #include "skeet/client/static_crt_initialization.hpp"
 #include "skeet/engine/startup_vector_cleanup.hpp"
@@ -233,6 +234,7 @@ struct ConfigurationRuntimeOwner::Data {
     misc::NoFallDamageConfig no_fall_damage;
     MiscFeatureSettings miscellaneous;
     misc::PingSpikeConfig ping_spike;
+    misc::RestrictionTestConfig restriction_tests;
     misc::FreeLookConfig& free_look;
     misc::AntiUntrustedConfig& anti_untrusted;
     misc::HideFromObsConfig& hide_from_obs;
@@ -273,7 +275,7 @@ struct ConfigurationRuntimeOwner::Data {
                               ping_spike,
                               anti_aim_global,
                               target_mask.enabled,
-                              anti_aim_extra},
+                              anti_aim_extra, &restriction_tests},
           global_initializers{source.configuration(),
                               rage.global,
                               other_esp,
@@ -333,6 +335,9 @@ MiscFeatureSettings& ConfigurationRuntimeOwner::miscellaneous() noexcept {
 }
 misc::PingSpikeConfig& ConfigurationRuntimeOwner::ping_spike() noexcept {
     return data_->ping_spike;
+}
+misc::RestrictionTestConfig& ConfigurationRuntimeOwner::restriction_tests() noexcept {
+    return data_->restriction_tests;
 }
 misc::FreeLookConfig& ConfigurationRuntimeOwner::free_look() noexcept {
     return data_->free_look;

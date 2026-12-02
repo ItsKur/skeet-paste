@@ -22,6 +22,7 @@
 | `build-and-test.md` | Verified build/test/format/launcher commands and gotchas. |
 | `config-formats.md` | Config registration path, storage layer, export/converter pointers. |
 | `known-issues.md` | Settled gotchas (KB-nnn). Grep it, don't read it whole. |
+| `weapon-audit.md` | Retained weapon-failure audit, confirmed fixes, and offline verification. |
 | `decisions.md` | Short architectural/process decision records. |
 | `maintenance.md` | Staleness, supersession, verification-stamp conventions; who owns which knowledge. |
 | `session/ACTIVE.md` | Active-work index: one short block per in-flight task, pointing at issues/commits/docs. |

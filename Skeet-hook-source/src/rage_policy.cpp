@@ -43,6 +43,15 @@ void apply_rage_body_disablers(RageBodyAimPolicy& policy, std::uint8_t options) 
         policy.hitboxes.safe = 0;
 }
 
+void widen_resolver_body_hitboxes(RageHitboxMasks& hitboxes) noexcept {
+    constexpr std::uint32_t body = 0xCU;
+    const bool all_safe = hitboxes.safe && (hitboxes.regular & ~hitboxes.safe) == 0;
+    if (hitboxes.regular)
+        hitboxes.regular |= body & ~hitboxes.safe;
+    if (all_safe)
+        hitboxes.safe |= body;
+}
+
 RageThresholds prepare_rage_thresholds(const RageThresholdSettings& settings,
                                        std::uint16_t weapon_id, std::uint32_t configuration_flags,
                                        std::int32_t forced_chance,

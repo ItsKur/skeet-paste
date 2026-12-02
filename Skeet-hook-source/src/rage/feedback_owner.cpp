@@ -201,6 +201,7 @@ public:
         engine_client = b.engine_client;
         initialize_shot_log_settings(b.configuration, b.settings);
         b.state.pending.clear();
+        b.state.evidence.clear();
         b.state.events.has_pending_shots = false;
         constexpr char message[] = "Missed shot due to spread";
         static_assert(sizeof(message) == 26);
@@ -275,6 +276,7 @@ void hurt_listener(void* object, events::GameEventReader& event,
                    events::EventPlayerIndices& players) {
     auto& owner = *static_cast<FeedbackOwner*>(object);
     owner.prepare_event();
+    const DiagnosticContext diagnostic_context(owner.bindings.last_outgoing_command, 0);
     events::player_hurt(owner.bindings.state.events, event, players);
 }
 void death_listener(void* object, events::GameEventReader& event,
@@ -309,6 +311,7 @@ void reset_feedback_owner(FeedbackOwner& owner) noexcept {
     diagnostic("RESET", true, "cause=owner_reset pending=%zu snapshots=%zu events=%zu",
                state.pending.size(), state.fire_snapshots.size(), state.events.feedback.size());
     state.pending.clear();
+    state.evidence.clear();
     state.events.feedback.clear();
     state.fire_snapshots.clear();
     state.events.has_pending_shots = false;

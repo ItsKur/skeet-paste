@@ -2,8 +2,10 @@
 #include "skeet/rage/buffered_shot_repair.hpp"
 #include "skeet/rage/command_phase6.hpp"
 #include "skeet/rage/feedback_owner.hpp"
+#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/lagcomp/prediction_scope.hpp"
 #include "skeet/movement/steering_math.hpp"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -101,6 +103,15 @@ bool needs_repair(const rage::ShotDiagnosticEntry& entry, const CommandFrame& cu
     return add(entry.target_tick, ticks(interpolation_time(b), b.interval)) < corrected;
 }
 
+void store_buffered_command(Command& command, Command& raw, VerifiedCommand& verified,
+                            CommandChecksum checksum) {
+    save_final_command(command);
+    publish_verified_command(verified, command, checksum);
+    const auto predicted = raw.predicted;
+    std::memcpy(&raw, &command, sizeof command);
+    raw.predicted = predicted;
+}
+
 void refresh_prediction_frame(CommandFrame& frame, std::int32_t number,
                               const BufferedShotCommandBindings& b) noexcept {
     const auto* history = prediction::CommandHistoryView::from_owner(b.history_owner).find(number);
@@ -196,10 +207,28 @@ void refresh_pending_shot(const CommandFrame& frame, const lagcomp::EvaluationSt
     auto* feedback = rage::feedback_owner_state(b.pending_shots.active);
     if (!feedback || feedback->pending.empty())
         return;
-    auto& shot = feedback->pending.back();
-    if (shot.words[1] != std::uint32_t(frame.command_number_ac))
+    const auto pending = std::find_if(feedback->pending.rbegin(), feedback->pending.rend(),
+        [&](const auto& shot) { return shot.words[1] == std::uint32_t(frame.command_number_ac); });
+    if (pending == feedback->pending.rend())
         return;
+    auto& shot = *pending;
+    const ShotRecordView before{shot};
+    const auto original = before.script_shot();
+    if (auto* player = b.pending_shots.players.find(std::uint32_t(original.target)))
+        for (auto& tracked : player->resolver_policy.shots)
+            if (tracked.pending && tracked.id == original.id &&
+                tracked.command == frame.command_number_ac && tracked.tick == original.tick) {
+                tracked = {};
+                break;
+            }
     rage::shot_capture_target(shot, selected, frame.origin_dc, 1, b.pending_shots);
+    const auto actual = ShotRecordView{shot}.script_shot();
+    if (auto* player = b.pending_shots.players.find(std::uint32_t(actual.target))) {
+        const auto& record = shot.state.record.header;
+        resolver_runtime::remember_shot(player->resolver_policy, actual.id, frame.command_number_ac,
+            actual.tick, record.simulation_tick, record.resolver_mode, integer(shot.state.words[10]),
+            actual.hitgroup, record.receive_tick);
+    }
 }
 struct PredictionTimeRestore {
     float& time;
@@ -229,7 +258,7 @@ void prepare_buffered_shot_commands(BufferedShotCommandOwner& owner) noexcept {
 void repair_buffered_shot_commands(BufferedShotCommandOwner& owner, CommandFrame& current,
                                    void* player, std::uint8_t send_packet) {
     if (auto* source = owner.live()) {
-        source->repair(owner.state, current, player, send_packet);
+        source->repair(owner, current, player, send_packet);
         return;
     }
     const auto& b = *owner.decoded();
@@ -239,11 +268,12 @@ void repair_buffered_shot_commands(BufferedShotCommandOwner& owner, CommandFrame
     else
         slot.command_number_ac = -1;
     auto& diagnostics = owner.state.diagnostics;
-    if (!b.checksum || diagnostics.count == 0 || !b.enabled || (current.flags & 0x40u) ||
-        !b.firing_mode_enabled || command_roll_blocked(b.command_environment) ||
+    if (!b.checksum || !b.commands || !b.verified || diagnostics.count == 0 || !b.enabled ||
         current.choked_15c <= 0 || (!send_packet && current.choked_15c < current.choke_limit_fc))
         return;
 
+    const bool can_repair = b.firing_mode_enabled && !(current.flags & 0x40u) &&
+                            !command_roll_blocked(b.command_environment);
     const auto first = add(b.last_outgoing, 1);
     const auto number = current.command_number_ac;
     const auto count = diagnostics.count;
@@ -253,8 +283,7 @@ void repair_buffered_shot_commands(BufferedShotCommandOwner& owner, CommandFrame
             std::bit_cast<std::uint32_t>(b.clock_time - std::bit_cast<float>(entry.clock));
         if (std::bit_cast<float>(age_bits & 0x7FFFFFFFu) > 1.0f)
             break;
-        if (entry.command < first || entry.command >= number ||
-            !needs_repair(entry, current, player, b))
+        if (entry.command < first || entry.command >= number)
             continue;
         const auto index = std::uint32_t(entry.command) % 150u;
         auto& raw = b.commands[index];
@@ -263,6 +292,22 @@ void repair_buffered_shot_commands(BufferedShotCommandOwner& owner, CommandFrame
             !(verified.command.movement.buttons & 1u))
             continue;
         Command command = verified.command;
+        const auto* target = entry.target_handle == UINT32_MAX ? nullptr :
+            b.players.find(std::uint16_t(entry.target_handle));
+        const auto record_receive = owner.target_record_receive_ticks[ordinal];
+        if (target && !target->airborne_rollback.allows_record(record_receive)) {
+            command.movement.buttons &= ~1u;
+            store_buffered_command(command, raw, verified, b.checksum);
+            if (auto* feedback = rage::feedback_owner_state(b.pending_shots.active))
+                discard_unsent_shot(*feedback, b.players, entry.command);
+            rage::diagnostic("AIRBORNE_ROLLBACK_CANCEL", false,
+                             "orig_cmd=%d target=%u record_recv=%d rollback_recv=%d",
+                             entry.command, unsigned(std::uint16_t(entry.target_handle)),
+                             record_receive, *target->airborne_rollback.boundary_receive_tick);
+            continue;
+        }
+        if (!can_repair || !needs_repair(entry, current, player, b))
+            continue;
         auto& frame = owner.state.frames[index];
         if (frame.command_number_ac != entry.command || frame.weapon_id_d8 == 64 ||
             frame.weapon_id_d8 != current.weapon_id_d8 ||
@@ -302,13 +347,10 @@ void repair_buffered_shot_commands(BufferedShotCommandOwner& owner, CommandFrame
         if (b.send_mode)
             rage::publish_command_animation_angles(b.animation_angles, command.number,
                                                    command.angles);
-        save_final_command(command);
-        publish_verified_command(verified, command, b.checksum);
-        const auto predicted = raw.predicted;
-        std::memcpy(&raw, &command, sizeof command);
-        raw.predicted = predicted;
+        store_buffered_command(command, raw, verified, b.checksum);
     }
-    diagnostics.count = 0;
+    if (can_repair)
+        diagnostics.count = 0;
 }
 
 } // namespace skeet::client

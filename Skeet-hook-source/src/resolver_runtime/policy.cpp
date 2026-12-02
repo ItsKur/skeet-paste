@@ -21,6 +21,7 @@ SignatureMemory& signature(PlayerMemory& memory, unsigned key) noexcept {
     *chosen = {};
     chosen->used = 1;
     chosen->signature = key;
+    chosen->updated = std::uint64_t(std::time(nullptr));
     return *chosen;
 }
 unsigned best_attempt(const Effectiveness& data, unsigned sequence, Movement state,
@@ -96,7 +97,7 @@ ResolverDecision resolve(PolicyState& state, const ResolverObservation& o, const
     // Reset only source-owned state; native ABI storage and history are untouched.
     const bool changed = state.entity != o.entity || state.identity != o.identity ||
                          o.tick < state.observation.tick || o.time < state.observation.time;
-    if (changed || o.discontinuity) {
+    if (changed || (o.discontinuity && state.observation.tick >= 0)) {
         reset_policy(state);
         state.entity = o.entity; state.identity = o.identity;
         state.memory.identity = o.identity;
@@ -110,7 +111,7 @@ ResolverDecision resolve(PolicyState& state, const ResolverObservation& o, const
         state.observation.duck == o.duck && state.observation.lby == o.lby &&
         state.observation.grounded == o.grounded && state.observation.choke == o.choke &&
         state.observation.has_pose == o.has_pose && state.observation.has_playback == o.has_playback &&
-        state.observation.signals == o.signals)
+        state.observation.signals == o.signals && state.observation.pre_flick_yaw == o.pre_flick_yaw)
         return state.decision;
     if (state.observation.tick != o.tick) {
         state.yaws[state.yaw_next++ % state.yaws.size()] = angle(o.eye);
@@ -127,13 +128,28 @@ ResolverDecision resolve(PolicyState& state, const ResolverObservation& o, const
     // here, so auto-bruteforce can actually reach its threshold.
     if (d.signature / 4u != state.decision.signature / 4u && d.aa != AntiAim::unknown &&
         AntiAim(state.decision.signature / 4u) != AntiAim::unknown) {
-        state.last_hit = 3; state.impact = {};
+        state.last_hit = 3; state.impact = {}; state.missed_mask = 0;
     }
     d.attempt = fallback < 3 ? fallback : 0;
-    d.yaw = angle(o.eye + (d.attempt == 1 ? -o.max_yaw : d.attempt == 2 ? o.max_yaw : 0));
+    const float anchor = o.pre_flick_yaw.value_or(o.eye);
+    d.yaw = angle(anchor + (d.attempt == 1 ? -o.max_yaw : d.attempt == 2 ? o.max_yaw : 0));
     auto finish = [&]() {
         state.decision = d; state.cached_revision = state.revision; state.cached_fallback = fallback;
-        state.records[state.next_record++ % state.records.size()] = {o.tick, o.receive_tick, d, settings};
+        // Publication and the player override both consume the newest entry.
+        unsigned slot = state.next_record;
+        const auto count = std::min<std::size_t>(slot, state.records.size());
+        for (unsigned age = 0; age < count; ++age) {
+            const unsigned previous = state.next_record - age - 1;
+            const auto& cached = state.records[previous % state.records.size()];
+            if (cached.tick != o.tick) break;
+            if (cached.receive_tick != o.receive_tick) continue;
+            slot = state.next_record - 1;
+            for (auto i = previous; i != slot; ++i)
+                state.records[i % state.records.size()] = state.records[(i + 1) % state.records.size()];
+            break;
+        }
+        if (slot == state.next_record) ++state.next_record;
+        state.records[slot % state.records.size()] = {o.tick, o.receive_tick, d, settings, o.pre_flick_yaw};
         return d;
     };
     if (!settings.active()) return finish();
@@ -143,10 +159,9 @@ ResolverDecision resolve(PolicyState& state, const ResolverObservation& o, const
         d.reason = "invalid-observation"; return finish();
     }
     d.trackable = true;
-    if (settings[Setting::learning] == 2 && o.identity && !state.memory_loaded) {
-        if (state.hits || state.total_misses) state.memory_loaded = true;
-        else state.memory_loaded = database_load(o.identity, state.memory);
-    }
+    // A busy database can leave a session-only snapshot; never overwrite a stored player with it.
+    if (settings[Setting::learning] == 2 && o.identity && !state.memory_loaded && !state.memory.updated)
+        state.memory_loaded = database_load(o.identity, state.memory);
     auto& memory = signature(state.memory, d.signature);
     auto& effectiveness = memory.states[unsigned(d.movement)];
     d.votes = o.signals;
@@ -158,7 +173,8 @@ ResolverDecision resolve(PolicyState& state, const ResolverObservation& o, const
     d.freestanding = d.votes[unsigned(Signal::trace)].valid() &&
                      d.votes[unsigned(Signal::trace)].attempt != 0;
     // Formula is an experimental bounded estimate, never a claim of server yaw.
-    if (settings[Setting::formula] && o.has_pose && std::isfinite(o.pose) && o.pose >= 0 && o.pose <= 1) {
+    if (settings[Setting::formula] && o.has_pose && std::isfinite(o.pose) &&
+        o.pose >= 0 && o.pose <= 1 && std::fabs(o.pose * 2 - 1) >= .3f) {
         float delta = (o.pose * 2 - 1) * o.max_yaw;
         float support = .65f;
         if (settings[Setting::formula] == 2 && o.has_playback && std::isfinite(o.playback) &&
@@ -247,15 +263,27 @@ ResolverDecision resolve(PolicyState& state, const ResolverObservation& o, const
             }
         }
     }
-    d.yaw = angle(o.eye + (d.attempt == 1 ? -o.max_yaw : d.attempt == 2 ? o.max_yaw : 0));
+    d.yaw = angle(anchor + (d.attempt == 1 ? -o.max_yaw : d.attempt == 2 ? o.max_yaw : 0));
     return finish();
 }
 void reset_policy(PolicyState& state) noexcept {
-    if (state.settings[Setting::learning] == 2 && state.memory.updated)
+    if (state.settings[Setting::learning] == 2 && state.memory_loaded && state.memory.updated)
         database_save(state.memory);
     const auto epoch = state.epoch + 1;
     state = {};
     state.epoch = epoch;
+}
+void reset_policy_life(PolicyState& state) noexcept {
+    if (state.observation.tick < 0) return;
+    const auto memory = state.memory;
+    const auto entity = state.entity;
+    const auto identity = state.identity;
+    const bool loaded = state.memory_loaded;
+    reset_policy(state);
+    state.memory = memory;
+    state.entity = entity;
+    state.identity = identity;
+    state.memory_loaded = loaded;
 }
 const FiredDecision* remember_shot(PolicyState& state, int id, int command, int tick, int record_tick,
                    unsigned attempt, int damage, int group, int receive_tick) noexcept {
@@ -265,7 +293,7 @@ const FiredDecision* remember_shot(PolicyState& state, int id, int command, int 
         const auto& record = state.records[(state.next_record + state.records.size() - 1 - age) % state.records.size()];
         if (record.tick != record_tick || !record.settings.active() || !record.decision.trackable ||
             (receive_tick != -1 && receive_tick != record.receive_tick) ||
-            record.decision.attempt != attempt) continue;
+            record.decision.attempt != attempt % 3) continue;
         auto& shot = state.shots[state.next_shot++ % state.shots.size()];
         shot = {
             id, command, tick, state.identity, state.epoch, record.decision, record.settings, damage, group, true};
@@ -280,23 +308,22 @@ bool tracked_shot(const PolicyState& state, int id, int command, int tick) noexc
     return false;
 }
 bool feedback(PolicyState& state, int id, int command, int tick, bool hit, unsigned reason,
-              int damage, int group, bool correct_target) noexcept {
+              int damage, int group) noexcept {
     for (auto& shot : state.shots) {
         if (!shot.pending || shot.id != id || shot.command != command || shot.tick != tick) continue;
         shot.pending = false;
         if (shot.epoch != state.epoch || shot.identity != state.identity ||
-            !correct_target || (!hit && reason != 0) || (hit && damage <= 0)) return false;
+            (!hit && reason != 0) || (hit && damage <= 0)) return false;
         const auto& d = shot.decision;
         const unsigned attempt = d.attempt;
         if (attempt >= 3) return false;
         // Count every verified resolver miss/hit for this target; the volatile signature
         // used to drop most of them, so bruteforce never advanced.
         if (hit) {
-            ++state.hits;
             state.misses = 0; state.missed_mask = 0;
             state.last_hit = attempt; state.last_hit_time = state.observation.time;
         } else {
-            ++state.total_misses; ++state.misses;
+            ++state.misses;
             state.missed_mask |= 1u << attempt;
             if (state.missed_mask == 7u) state.missed_mask = 1u << attempt;
         }
@@ -333,7 +360,7 @@ bool feedback(PolicyState& state, int id, int command, int tick, bool hit, unsig
             }
         }
         s.updated = state.memory.updated = std::uint64_t(std::time(nullptr));
-        if (shot.settings[Setting::learning] == 2 && state.identity)
+        if (shot.settings[Setting::learning] == 2 && state.memory_loaded && state.identity)
             database_save(state.memory);
         return true;
     }

@@ -1,6 +1,7 @@
 #include "skeet/network/tick_shift_command_owner.hpp"
 #include "skeet/network/tick_shift_phase1.hpp"
 #include "skeet/network/tick_shift_phase7.hpp"
+#include "skeet/network/tick_shift_status.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <bit>
 #include <cstring>
@@ -50,6 +51,7 @@ void reset_tick_shift_command_owner(TickShiftCommandOwner& owner) noexcept {
     auto& runtime = owner.runtime;
     auto& state = runtime.network;
     state.available = 0;
+    tick_shift_status = {};
     runtime.low_health_120 = 0;
     runtime.generated_commands.fill(-1);
     state.shot_tick = -1;
@@ -68,6 +70,8 @@ void tick_shift_owner_phase1(TickShiftCommandOwner& owner, void* player, void*, 
     const auto settings = current_settings(owner);
     process_tick_shift_phase1(owner.runtime, owner.phases, player, command, send_packet, settings,
                            owner.bindings, owner.phase1, owner.command_flags);
+    const auto& state = owner.runtime.network;
+    tick_shift_status = {state.mode, state.mode != 0 && state.available >= state.limit};
 }
 
 void tick_shift_owner_phase2(TickShiftCommandOwner& owner, void*, void* weapon, client::Command& command,

@@ -49,7 +49,7 @@ struct ShotDiagnosticBindings {
 // Complete43329B30, including the retained six-entry0x48-byte history and
 // concrete433CCA5C weapon-data capture. Target/local are native-valid entities.
 void capture_shot_diagnostics(const client::CommandFrame&, void* local_player, void* target,
-                              const ShotDiagnosticBindings&);
+                              std::int32_t record_receive_tick, const ShotDiagnosticBindings&);
 
 // Complete4335C604/4336EB3A matrix-vector resize. Previously retained matrices
 // keep their bytes; every appended matrix is cleared, including reused capacity.

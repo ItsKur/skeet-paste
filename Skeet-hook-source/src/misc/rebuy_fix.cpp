@@ -26,6 +26,12 @@ std::uint32_t cvar_integer(void* variable) {
            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(variable));
 }
 constexpr std::uint32_t spawn_hash = 0xC90B4171, purchase_hash = 0xD6CAA6ED;
+// Same definition set as the anti-aim defensive check: bare knives, both default knives and
+// the econ knife range.
+bool knife_definition(std::uint16_t id) noexcept {
+    return id == 41 || id == 42 || id == 59 || id == 74 || id == 75 || id == 76 || id == 78 ||
+           (id >= 500 && id <= 525);
+}
 }
 
 bool RebuyFixRuntime::local_event(events::GameEventReader& event) {
@@ -129,6 +135,13 @@ void RebuyFixRuntime::update_buybot() {
         snapshot.armor = field<int>(local_player, offsets.armor);
         snapshot.helmet = field<std::uint8_t>(local_player, offsets.helmet) != 0;
         snapshot.defuser = field<std::uint8_t>(local_player, offsets.defuser) != 0;
+        if (offsets.active_weapon) {
+            const auto handle = field<std::uint32_t>(local_player, offsets.active_weapon);
+            if (handle && handle != 0xFFFFFFFFu)
+                if (auto* held = engine::invoke<void*>(entity_list, 4, handle))
+                    snapshot.knife_held =
+                        knife_definition(field<std::uint16_t>(held, offsets.item_definition));
+        }
         for (std::size_t i = 0; i < snapshot.weapons.size(); ++i) {
             const auto handle = field<std::uint32_t>(local_player, offsets.inventory + i * 4);
             if (!handle || handle == 0xFFFFFFFFu)

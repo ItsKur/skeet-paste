@@ -27,6 +27,7 @@ struct HistorySelectionBindings {
                animation_rebuild || resolver_corrections;
     }
 };
+enum class RecordSelectionFailure { none, no_usable_record, validation, forecast };
 // Complete4336C53B for a valid nonzero player networkable index. selected_source, if requested,
 // mirrors destination.field_00 without truncating the portable source pointer.
 bool select_target_history_record(client::CommandFrame&, void* player, std::int32_t requested_tick,
@@ -40,5 +41,6 @@ bool select_target_history_record(client::CommandFrame&, void* player, std::int3
                                   const MovementExtrapolationLiveBindings&,
                                   const client::CommandBudgetBindings&,
                                   const LagRecord** selected_source = nullptr,
-                                  std::int32_t* predicted_ticks = nullptr, RebuildUsage* usage = nullptr);
+                                  std::int32_t* predicted_ticks = nullptr, RebuildUsage* usage = nullptr,
+                                  RecordSelectionFailure* failure = nullptr);
 } // namespace skeet::lagcomp

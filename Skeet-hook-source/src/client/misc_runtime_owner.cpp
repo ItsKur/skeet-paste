@@ -100,7 +100,8 @@ misc::RebuyFixOffsets rebuy_offsets(ClientRuntimeStorage& storage) {
             offset32(storage, 0x43468D34u), offset32(storage, 0x434685D4u),
             offset32(storage, 0x43467908u), offset32(storage, 0x43468C04u),
             offset32(storage, 0x43468E78u), offset32(storage, 0x4346A4F4u),
-            offset32(storage, 0x4346908Cu), offset32(storage, 0x43467A58u)};
+            offset32(storage, 0x4346908Cu), offset32(storage, 0x43467A58u),
+            offset32(storage, 0x43467A74u)};
 }
 void require_shared(ClientRuntimeStorage& storage, ConfigurationRuntimeOwner& configuration,
                     engine::HookDescriptorStorage& descriptors,

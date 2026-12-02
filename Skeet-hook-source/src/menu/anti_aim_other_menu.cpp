@@ -42,8 +42,8 @@ AntiAimOtherMenu::AntiAimOtherMenu(Tab& tab, ConfigRegistries& settings,
     add<HotkeyWidget>(category_, 0xAE772257u, value<HotkeyConfig>(settings, 0xAE772257u), true,
                       identities);
 
-    // --- Defensive snap + LC breaker ---
-    auto& defensive = add<Checkbox>(category_, 0x9A01000Du, u"Defensive snap",
+    // --- Defensive anti-aim + LC breaker ---
+    auto& defensive = add<Checkbox>(category_, 0x9A01000Du, u"Defensive anti-aim",
                                     value<BooleanConfig>(settings, 0x9A01000Du), identities);
     defensive.color = 0xBB82F0F0u;
     add<HotkeyWidget>(category_, 0x9A01000Eu, value<HotkeyConfig>(settings, 0x9A01000Eu), true,
@@ -55,7 +55,7 @@ AntiAimOtherMenu::AntiAimOtherMenu(Tab& tab, ConfigRegistries& settings,
     defensive_triggers_ = &add<MultiSelect>(category_, 0x9A010019u, u"Defensive triggers",
                                             value<IntegerConfig>(settings, 0x9A010019u),
                                             identities, false);
-    defensive_triggers_->add_option("On peek", 1);
+    defensive_triggers_->add_option("On peek (Quick peek assist)", 1);
     defensive_triggers_->add_option("On reload", 2);
     defensive_triggers_->add_option("On hit", 4);
     defensive_triggers_->add_option("If lower", 8);

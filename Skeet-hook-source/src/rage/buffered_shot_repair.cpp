@@ -61,8 +61,7 @@ void group_completed(PreambleState& state, AcquisitionStorage& storage,
 void acquire_repair_target(PreambleState& state, PreambleResult& preamble,
                            AcquisitionStorage& storage, void* target, client::PlayerState& cached,
                            std::uint32_t index, const players::State& adjustments,
-                           AcquisitionBranchFrameBindings& current, const client::Command& command,
-                           bool body_probe) {
+                           AcquisitionBranchFrameBindings& current, bool body_probe) {
     auto& frame = *preamble.frame;
     AcquisitionTargetSettings settings{preamble.scan_template};
     prepare_acquisition_target_settings(frame, target, cached, index,
@@ -77,20 +76,12 @@ void acquire_repair_target(PreambleState& state, PreambleResult& preamble,
             clear_mask(state.previous_targets, index);
         probe_body_aim(frame, settings, target, trace);
     }
-    const TargetPredictionBindings prediction{trace,
-                                              current.prediction.record_selection,
-                                              current.prediction.engine_trace,
-                                              current.prediction.local_maximum_speed,
-                                              current.prediction.scheduler_flags,
-                                              &command};
-    refine_acquisition_minimum_damage(frame, target, cached, settings, prediction,
-                                      current.records.bone_runtime);
     auto ticks = acquisition_target_ticks(frame, target, cached, settings, current.preparation,
                                           current.record_candidates);
     auto records = current.records;
     records.clear_safe_neck = true;
     prepare_and_submit_target_records(state, preamble, storage, target, cached, ticks.values,
-                                      settings, ticks.descriptor_flags, records);
+                                      settings, ticks.descriptor_flags, ticks.held, records);
 }
 }
 const lagcomp::EvaluationState* repair_buffered_shot(client::CommandFrame& frame, void* local,
@@ -150,7 +141,7 @@ const lagcomp::EvaluationState* repair_buffered_shot(client::CommandFrame& frame
                 engine::invoke<std::uint32_t>(static_cast<std::byte*>(target) + 8, 10);
             auto& cached = *branch.records.players.get(index);
             acquire_repair_target(state, preamble, storage, target, cached, index,
-                                  current.single.adjustments, branch, command, false);
+                                  current.single.adjustments, branch, false);
             finish_target_acquisition(state, storage, current.single.jobs, branch.records.players,
                                       current.single.maximum_clients, branch.records.settings_menu);
         }
@@ -171,7 +162,7 @@ const lagcomp::EvaluationState* repair_buffered_shot(client::CommandFrame& frame
             const auto index =
                 engine::invoke<std::uint32_t>(static_cast<std::byte*>(target) + 8, 10);
             acquire_repair_target(state, preamble, storage, target, cached, index,
-                                  current.multiple.adjustments, branch, command, true);
+                                  current.multiple.adjustments, branch, true);
         }
         finish_target_acquisition(state, storage, current.multiple.jobs, branch.records.players,
                                   current.multiple.maximum_clients, branch.records.settings_menu);

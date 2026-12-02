@@ -1,6 +1,10 @@
 #include "skeet/misc/config.hpp"
+#include "skeet/misc/restriction_tests.hpp"
 
 namespace skeet::misc {
+void initialize_restriction_test_config(ConfigRegistries& r, RestrictionTestConfig& c) noexcept {
+    initialize_integer_config(r.descriptors, c.mode, restriction_test_hash, 0);
+}
 void initialize_fov_config(ConfigRegistries& r, FovConfig& c) noexcept {
     initialize_integer_config(r.descriptors, c.fov, 0xFC225A4Fu, 90);
     initialize_integer_config(r.descriptors, c.zoom_fov, 0xCA80F9EDu, 100);

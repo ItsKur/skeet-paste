@@ -36,4 +36,12 @@ struct DefensiveSnapConfig {
 };
 DefensiveSnapConfig resolve_defensive_snap(const AntiAimExtraSettings&,
                                            std::size_t condition) noexcept;
+struct DefensiveTriggerInputs {
+    bool peek_assist = false;
+    bool reload_pressed = false;
+    bool recently_hit = false;
+    float height_delta = 0.0f;
+    bool on_shot = false;
+};
+bool defensive_triggers_met(std::uint32_t mask, const DefensiveTriggerInputs&) noexcept;
 } // namespace skeet::anti_aim

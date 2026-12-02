@@ -51,11 +51,44 @@ std::uint32_t rage_point_priority(const RagePointScore& point,
 
 RagePointSelection select_rage_points(std::span<const RagePointScore> points,
                                       std::uint32_t priority_mask, bool prefer_body,
-                                      bool prefer_safe, std::uint32_t candidate_flags) noexcept {
+                                      bool prefer_safe, std::uint32_t candidate_flags,
+                                      bool head_first) noexcept {
     RagePointSelection result;
     result.candidate_flags = candidate_flags;
     if (points.empty())
         return result;
+    if (head_first) {
+        // Keep one head point from each safety class and the best body fallback.
+        std::array<std::size_t, 2> heads{no_rage_point, no_rage_point};
+        auto body = no_rage_point;
+        const auto better = [&](std::size_t left, std::size_t right) {
+            if (left == no_rage_point)
+                return false;
+            if (right == no_rage_point)
+                return true;
+            const auto left_rank = points[left].priority & priority_mask;
+            const auto right_rank = points[right].priority & priority_mask;
+            return left_rank == right_rank ? left < right : left_rank > right_rank;
+        };
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            auto& best = points[i].hitgroup == 1 ? heads[points[i].flags & 1U] : body;
+            if (better(i, best))
+                best = i;
+        }
+        if (heads[0] != no_rage_point || heads[1] != no_rage_point) {
+            const auto first = better(heads[1], heads[0]) ? 1U : 0U;
+            result.primary = heads[first];
+            const auto other_head = heads[1U - first];
+            result.alternate_first = other_head != no_rage_point ? other_head : body;
+            if (result.alternate_first != no_rage_point)
+                result.candidate_flags |= 8U;
+            if (other_head != no_rage_point && body != no_rage_point) {
+                result.alternate_second = body;
+                result.candidate_flags |= 0x10U;
+            }
+            return result;
+        }
+    }
     result.primary = 0;
     for (std::size_t i = 1; i < points.size(); ++i)
         if ((points[i].priority & priority_mask) >
@@ -90,6 +123,27 @@ RagePointSelection select_rage_points(std::span<const RagePointScore> points,
                 result.alternate_first = regular;
                 result.candidate_flags |= 8U;
             }
+        }
+    }
+    // A different hitgroup can pass final hitchance after the primary's ray fails.
+    const auto primary_group = points[result.primary].hitgroup;
+    if (result.alternate_second != no_rage_point ||
+        (result.alternate_first != no_rage_point &&
+         points[result.alternate_first].hitgroup != primary_group))
+        return result;
+    auto alternate = no_rage_point;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (points[i].hitgroup != primary_group &&
+            (alternate == no_rage_point || points[i].priority > points[alternate].priority))
+            alternate = i;
+    }
+    if (alternate != no_rage_point) {
+        if (result.alternate_first == no_rage_point) {
+            result.alternate_first = alternate;
+            result.candidate_flags |= 8U;
+        } else {
+            result.alternate_second = alternate;
+            result.candidate_flags |= 0x10U;
         }
     }
     return result;

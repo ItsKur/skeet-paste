@@ -10,12 +10,6 @@ constexpr std::uint32_t coordinates[] = {0x6FC60D76, 0x6EC61305, 0x6DC60E5C};
 bool active(const GameEventState& state) {
     return state.enabled && state.has_pending_shots;
 }
-bool contains_fire(const GameEventState& state) {
-    for (const auto& event : state.feedback)
-        if (event.kind == ShotEventKind::fire)
-            return true;
-    return false;
-}
 }
 
 std::uint32_t event_hash(const char* text) noexcept {
@@ -89,10 +83,6 @@ void bullet_impact(GameEventState& state, GameEventReader& event, EventPlayerInd
         rage::diagnostic("EVENT_GATE",false,"kind=impact cause=inactive enabled=%d pending=%d local=unavailable_before_native_gate",int(state.enabled),int(state.has_pending_shots));
         return;
     }
-    if (!contains_fire(state)) {
-        rage::diagnostic("EVENT_GATE",true,"kind=impact cause=no_fire_group local=unavailable_before_native_gate");
-        return;
-    }
     FieldValue user;
     std::array<FieldValue, 3> position;
     if (event.read(userid, FieldType::integer, user))
@@ -111,18 +101,25 @@ void bullet_impact(GameEventState& state, GameEventReader& event, EventPlayerInd
 }
 
 void player_hurt(GameEventState& state, GameEventReader& event, EventPlayerIndices& players) {
-    if (!active(state)) {
-        rage::diagnostic("EVENT_GATE",false,"kind=hurt cause=inactive enabled=%d pending=%d",int(state.enabled),int(state.has_pending_shots));
+    const bool tracking = active(state);
+    const bool capturing = rage::diagnostic_active();
+    if (!tracking && !capturing)
         return;
-    }
-    if (!contains_fire(state)) {
-        rage::diagnostic("EVENT_GATE",true,"kind=hurt cause=no_fire_group local=unavailable_before_native_gate");
-        return;
-    }
     FieldValue user, source, item, amount, group;
     if (event.read(userid, FieldType::integer, user))
         return;
+    const auto victim = players.player_for_user_id(user.integer);
+    if (static_cast<std::uint32_t>(victim) - 1 > 63)
+        return;
+    const auto local = players.local_player_index();
+    const bool incoming = victim == local;
+    if (incoming ? !capturing : !tracking)
+        return;
     if (event.read(attacker, FieldType::integer, source))
+        return;
+    const auto source_index = players.player_for_user_id(source.integer);
+    if (incoming ? (source_index == local || std::uint32_t(source_index) - 1 > 63)
+                 : source_index != local)
         return;
     if (event.read(weapon, FieldType::string, item))
         return;
@@ -130,20 +127,19 @@ void player_hurt(GameEventState& state, GameEventReader& event, EventPlayerIndic
         return;
     if (event.read(hitgroup, FieldType::integer, group))
         return;
-    const auto victim = players.player_for_user_id(user.integer);
-    if (static_cast<std::uint32_t>(victim) - 1 > 63)
+    const auto weapon_id = event_hash(item.string);
+    if (incoming) {
+        rage::diagnostic("LOCAL_DAMAGE_TAKEN", false,
+                         "attacker=%d victim=%d damage=%u hitgroup=%u weapon=%x",
+                         source_index, victim, amount.integer, group.integer, weapon_id);
         return;
-    const auto local = players.local_player_index();
-    if (victim == local)
-        return;
-    if (players.player_for_user_id(source.integer) != local)
-        return;
+    }
     ShotEvent output;
     output.kind = ShotEventKind::hurt;
     output.payload[0] = static_cast<std::uint32_t>(victim);
     output.payload[1] = group.integer;
     output.payload[2] = amount.integer;
-    output.payload[3] = event_hash(item.string);
+    output.payload[3] = weapon_id;
     state.feedback.push_back(output);
 }
 

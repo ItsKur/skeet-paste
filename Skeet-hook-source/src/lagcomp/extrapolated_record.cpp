@@ -181,6 +181,15 @@ capture_record_hypothesis_input(void* player, const client::PlayerState& owner,
     result.lower_body_yaw = read<float>(player, entity.offsets.field_a2a8247f);
     result.interval = entity.interval;
     result.record_flags = record.header.flags;
+    if ((result.record_flags & 8u) && owner.resolver_policy.settings.active()) {
+        for (const auto& cached : owner.resolver_policy.records) {
+            if (cached.tick == record.header.simulation_tick &&
+                cached.receive_tick == record.header.receive_tick) {
+                result.pre_flick_yaw = cached.pre_flick_yaw;
+                break;
+            }
+        }
+    }
     result.moving = read<std::uint8_t>(animation, 0x108);
     return result;
 }
@@ -272,6 +281,15 @@ bool capture_extrapolated_record(client::CommandFrame& frame, void* player, LagR
     auto rebuilt_animation = captured.changed == 0 ? captured.owner.animation_rebuilt(0)
                                                     : AnimationRebuildUsage{};
     const auto source_tick = destination.header.simulation_tick;
+    // A forecast only makes sense inside one expected choke cycle. Past it the
+    // target has stopped sending (tick-shift charge / long hold), so it is
+    // still at its newest record on the server: hold that record instead of
+    // projecting a mover that is frozen (airborne forecasts overshoot most).
+    if (captured.changed == 0 && captured.ticks > 0) {
+        const auto limit = client::query_command_budget(budget);
+        if (captured.ticks > record_freshness_allowance(captured.owner.history, limit))
+            captured.ticks = captured.ticks <= limit ? 0 : captured.ticks;
+    }
     if (captured.ticks > 0)
         captured.changed = extrapolate_lag_record(player, captured.owner, destination,
                                                   captured.ticks, bindings.movement, movement,
@@ -287,7 +305,7 @@ bool capture_extrapolated_record(client::CommandFrame& frame, void* player, LagR
         const auto received = sample_receive_tick(entity.engine, entity.receive_interval);
         const auto age = std::int64_t(received) - destination.header.receive_tick;
         const auto limit = client::query_command_budget(budget);
-        if (age >= 0 && age <= record_freshness_allowance(captured.owner.history, limit)) {
+        if (age >= 0 && age <= held_record_allowance(captured.owner.history, limit)) {
             captured.changed = 0;
             captured.ticks = 0;
             rebuilt_animation = captured.owner.animation_rebuilt(0);

@@ -93,7 +93,10 @@ namespace LegacyLauncher
         {
             foreach (Process process in Process.GetProcessesByName("csgo")) {
                 try {
-                    if (!process.HasExited && String.Equals(process.MainModule.FileName, path, StringComparison.OrdinalIgnoreCase)) return process;
+                    if (!process.HasExited) {
+                        ProcessModule module = process.MainModule;
+                        if (module != null && String.Equals(module.FileName, path, StringComparison.OrdinalIgnoreCase)) return process;
+                    }
                 } catch (Win32Exception) { }
                 catch (InvalidOperationException) { }
                 process.Dispose();

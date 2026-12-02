@@ -6,7 +6,7 @@
 | `Skeet-hook-source/src/<area>/` | Implementation, ~944 files. Areas (by dir name): animation, anti_aim, client, config_storage, effects, engine, esp, events, hud, input, lagcomp, legit, menu, misc, movement, network, players, prediction, rage, render, resolver_runtime, script, skins, weapon. Also a few top-level files (e.g. `src/rage_config.cpp`). |
 | `Skeet-hook-source/include/skeet/<area>/` | Headers, mirrors `src/` areas (~795 files). Find a header with `rg --files -g '*name*' include`. |
 | `Skeet-hook-source/lua/` | Lua scripts for the hook's script API (not compiled into the DLL). Copy into the game's working directory under `lua\` to load them. |
-| `Skeet-hook-source/tests/lua/` | Offline tests for those scripts: `skeet_stub.lua` (script-API stand-ins), `extended_yaw_test.lua`, `extras_test.lua`. See `build-and-test.md`. |
+| `Skeet-hook-source/tests/lua/` | Offline tests for those scripts: `skeet_stub.lua` (script-API stand-ins), `extended_yaw_test.lua`, `extras_test.lua`, `anti_afk_test.lua`. See `build-and-test.md`. |
 | `Skeet-hook-source/tests/` | 14 `*_test.cpp` port regression tests (see `build-and-test.md`). |
 | `Skeet-hook-source/tools/` | `format.py` (clang-format check), `load_source_dll.py` (load/inspect DLL), `resolver_report.py` (summarise diagnostic logs; stdlib only), `lua_host.c` (offline LuaJIT host for `tests/lua`), `requirements-loader.txt`. |
 | `Skeet-hook-source/cmake/` | `client-sources.cmake` (source list; new .cpp must be added), `port-tests.cmake`, `diagnostics.cmake`, `llvm-mingw-x86.cmake` (toolchain), `luajit-x86.cmake`. |

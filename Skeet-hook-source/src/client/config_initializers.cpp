@@ -6,6 +6,7 @@
 #include "skeet/esp/effects_config.hpp"
 #include "skeet/esp/other_config.hpp"
 #include "skeet/misc/config.hpp"
+#include "skeet/misc/restriction_tests.hpp"
 #include "skeet/rage/settings.hpp"
 
 namespace skeet::client {
@@ -111,6 +112,8 @@ void anti_aim_body_yaw(void* context) { //43490C2C, descriptor434685A8
     // recovered globals, so they persist and are available when the AA menu is
     // built. This runs in the same startup phase as the recovered descriptors.
     anti_aim::initialize_anti_aim_extra_settings(source.configuration, source.anti_aim_extra);
+    if (source.restriction_tests)
+        misc::initialize_restriction_test_config(source.configuration, *source.restriction_tests);
 }
 void double_tap_quick_stop(void* context) { //43490C4E, descriptor4346A664
     auto& source = bindings(context);

@@ -82,11 +82,12 @@ struct BufferedShotCommandBindings {
     const rage::PendingShotPublicationBindings& pending_shots;
     const rage::BufferedShotRepairBindings& repair;
 };
+struct BufferedShotCommandOwner;
 class BufferedShotCommandSource {
 public:
     virtual ~BufferedShotCommandSource() = default;
     virtual void prepare(BufferedShotCommandStorage&) noexcept = 0;
-    virtual void repair(BufferedShotCommandStorage&, CommandFrame&, void* player,
+    virtual void repair(BufferedShotCommandOwner&, CommandFrame&, void* player,
                         std::uint8_t send) = 0;
 };
 struct BufferedShotCommandOwner {
@@ -95,6 +96,8 @@ private:
 
 public:
     BufferedShotCommandStorage& state;
+    // Indexed alongside diagnostics.entries, outside the native storage layout.
+    std::array<std::int32_t, 6> target_record_receive_ticks{};
     BufferedShotCommandOwner(BufferedShotCommandStorage& state,
                              const BufferedShotCommandBindings& bindings) noexcept
         : source_(&bindings), state(state) {}

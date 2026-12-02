@@ -80,6 +80,8 @@ struct ScanRequest {
     std::uint32_t descriptor_flags;
     std::span<std::uint32_t, 3> completed;
     std::uint32_t ordinal;
+    std::int32_t command;
+    bool pistol;
 };
 
 // Native4335CD37..43364782. The context owns concrete engine/model bindings;

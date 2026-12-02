@@ -14,6 +14,35 @@ std::int32_t absolute(std::int32_t value) noexcept {
     return std::bit_cast<std::int32_t>((std::uint32_t(value) ^ sign) - sign);
 }
 }
+
+bool AirborneHistoryRollback::observe(std::int32_t simulation_tick, std::int32_t receive_tick,
+                                      bool airborne) noexcept {
+    if (simulation_tick <= 0 || (last_receive_tick && sub(receive_tick, *last_receive_tick) <= 0))
+        return false;
+    const auto delta = sub(simulation_tick, raw_simulation_tick);
+    const bool rollback = last_receive_tick && (airborne || awaiting_advance) && delta < 0;
+    raw_simulation_tick = simulation_tick;
+    last_receive_tick = receive_tick;
+    if (rollback) {
+        boundary_receive_tick = receive_tick;
+        awaiting_advance = true;
+    } else if (delta > 0) {
+        awaiting_advance = false;
+    }
+    return rollback;
+}
+
+bool AirborneHistoryRollback::allows_record(std::int32_t receive_tick) const noexcept {
+    return !boundary_receive_tick ||
+           (!awaiting_advance && sub(receive_tick, *boundary_receive_tick) > 0);
+}
+
+bool AirborneHistoryRollback::allows_recovery_pose(std::int32_t simulation_tick,
+                                                  std::int32_t receive_tick) const noexcept {
+    return allows_record(receive_tick) && last_receive_tick == receive_tick &&
+           simulation_tick == raw_simulation_tick;
+}
+
 SimulationTickSpan simulation_tick_span(float previous, float current, float interval) noexcept {
     auto first = time_to_tick(previous, interval);
     const auto last = time_to_tick(current, interval);

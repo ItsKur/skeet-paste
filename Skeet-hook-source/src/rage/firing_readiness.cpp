@@ -32,19 +32,36 @@ std::int32_t subtract_wrapped(std::int32_t a, std::int32_t b) noexcept {
 std::int32_t firing_mode(bool mode_enabled, bool send_mode) noexcept {
     return mode_enabled ? (send_mode ? 2 : 1) : 0;
 }
+const char* firing_readiness_reason_name(FiringReadinessReason reason) noexcept {
+    switch (reason) {
+    case FiringReadinessReason::unchecked: return "unchecked";
+    case FiringReadinessReason::ready: return "ready";
+    case FiringReadinessReason::weapon_timing: return "weapon_timing";
+    case FiringReadinessReason::record_timing: return "record_timing";
+    case FiringReadinessReason::stale_forecast: return "stale_forecast";
+    case FiringReadinessReason::send_timing: return "send_timing";
+    case FiringReadinessReason::delay_shot: return "delay_shot";
+    case FiringReadinessReason::on_shot_timing: return "on_shot_timing";
+    }
+    return "unknown";
+}
 FiringReadiness evaluate_firing_readiness(FiringState& state, const FiringTargetData& target,
                                           FiringBranchState& branch, FiringSharedState& shared,
                                           client::Command& command,
-                                          const FiringReadinessBindings& bindings) {
+                                          const FiringReadinessBindings& bindings,
+                                          FiringReadinessReason* reason) {
+    const auto outcome = [&](FiringReadiness decision, FiringReadinessReason cause) {
+        if (reason)
+            *reason = cause;
+        return decision;
+    };
     const auto& candidate = target.candidate;
     const auto near_tick = [&](std::int32_t tick) {
         if (target.field_b4 <= 0)
             return true;
-        const auto time = float(tick) * bindings.tick_interval;
         const auto cap = float(bindings.latency_milliseconds) * 0.001f;
         const auto corrected = minimum_number(state.field_198 + bindings.current_time, cap);
-        const auto record_time = float(target.field_b4) * bindings.tick_interval;
-        return std::fabs(corrected - (time - record_time)) <= 0.2f;
+        return lag_compensation_delta_ok(corrected, tick, target.field_b4, bindings.tick_interval);
     };
     const auto remember = [&] {
         shared.selected_marker = state.marker;
@@ -69,12 +86,24 @@ FiringReadiness evaluate_firing_readiness(FiringState& state, const FiringTarget
                 : 2;
         return {subtract_wrapped(now, receive), allowance};
     };
-    bool newly_ready = false;
+    const bool on_shot_wait = state.field_1d4 == 2 && !(state.flags & 0x40000000U);
+    const bool weapon_ready = (state.flags & ((state.flags & 0x800U) ? 2U : 0x400U)) != 0;
+    const bool normal_override_shot = target.damage_override && on_shot_wait && weapon_ready &&
+                                      !branch.field_22 && near_tick(state.previous_tick);
+    bool newly_ready = normal_override_shot;
+    if (normal_override_shot) {
+        branch.timing_ready = true;
+        branch.alternate_path = true;
+    }
     if (!branch.field_22) {
         if (!branch.timing_ready && !branch.field_83) {
             if (!branch.field_33 || !near_tick(state.current_tick)) {
                 remember();
-                return FiringReadiness::retained_target;
+                const auto cause = branch.field_33 ? FiringReadinessReason::record_timing
+                                   : on_shot_wait && weapon_ready
+                                       ? FiringReadinessReason::on_shot_timing
+                                       : FiringReadinessReason::weapon_timing;
+                return outcome(FiringReadiness::retained_target, cause);
             }
             state.flags |= 0x400U;
             state.previous_tick = state.current_tick;
@@ -82,11 +111,12 @@ FiringReadiness evaluate_firing_readiness(FiringState& state, const FiringTarget
             branch.timing_ready = true;
             newly_ready = true;
             bindings.prediction_time = float(state.current_tick) * bindings.tick_interval;
-        } else if (candidate.primary.flags & 0x30U) {
+        } else if (!target.bounded_pose && (candidate.primary.flags & 0x30U)) {
             const auto [age, allowance] = freshness();
             if (age > allowance) {
                 remember();
-                return FiringReadiness::retained_target;
+                return outcome(FiringReadiness::retained_target,
+                               FiringReadinessReason::stale_forecast);
             }
         }
     }
@@ -142,9 +172,12 @@ FiringReadiness evaluate_firing_readiness(FiringState& state, const FiringTarget
         }
         remember();
         shared.last_delay_marker = state.marker;
-        return FiringReadiness::retained_target;
+        return outcome(FiringReadiness::retained_target,
+                       branch.field_5b ? FiringReadinessReason::send_timing
+                                       : FiringReadinessReason::delay_shot);
     }
-    return branch.timing_ready || branch.field_22 ? FiringReadiness::angles
-                                                  : FiringReadiness::stopped;
+    return branch.timing_ready || branch.field_22
+               ? outcome(FiringReadiness::angles, FiringReadinessReason::ready)
+               : outcome(FiringReadiness::stopped, FiringReadinessReason::weapon_timing);
 }
 } // namespace skeet::rage

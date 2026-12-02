@@ -6,6 +6,7 @@ namespace skeet::anti_aim {
 struct EligibilitySettings {
     bool enabled;
     std::int32_t pitch, yaw, body_yaw;
+    bool defensive_angles = false;
 };
 struct EligibilityFrame {
     std::uint32_t flags, secondary_flags;

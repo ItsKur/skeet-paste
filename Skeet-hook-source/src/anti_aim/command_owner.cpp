@@ -8,6 +8,7 @@
 #include "skeet/lagcomp/native_history_boundaries.hpp"
 #include "skeet/core.hpp"
 #include "skeet/network/tick_shift_status.hpp"
+#include "skeet/rage/resolver_diagnostics.hpp"
 #include "skeet/events/registry.hpp"
 #include "skeet/movement/collision.hpp"
 #include "skeet/movement/command_runtime.hpp"
@@ -305,7 +306,6 @@ struct BehaviourRuntime {
     std::int32_t use_next = 0;
 };
 BehaviourRuntime behaviour;
-AngleExtrasRuntime angle_extras_runtime;
 
 MovementVector closest_segment_point(const MovementVector& point, const MovementVector& from,
                                      const MovementVector& to) noexcept {
@@ -360,9 +360,9 @@ void process_enemy_shots(CommandOwner& owner, void* player) {
 }
 
 // Delay tick: the modifier/body switch only advances when this passes.
-bool restrict_switch(const BuilderExtras& extras, int exploit) {
+bool restrict_switch(const BuilderExtras& extras) {
     const auto delay = extras.delay;
-    if (delay == 1 || exploit < 0)
+    if (delay == 1)
         return true;
     const auto lifetime = behaviour.lifetime;
     switch (delay) {
@@ -383,6 +383,7 @@ void track_behaviour(CommandOwner& owner, void* player, const BuilderExtras& ext
     auto& r = behaviour;
     const auto tick_base = field<std::int32_t>(player, owner.offsets.tick_base_3d10b94c);
     const auto difference = tick_base - r.tick_base_max;
+    const bool was_defensive = r.defensive;
     r.defensive = difference < -3;
     const auto health = field<std::int32_t>(player, owner.defensive.health);
     if (health > 0 && r.last_health > health)
@@ -392,11 +393,24 @@ void track_behaviour(CommandOwner& owner, void* player, const BuilderExtras& ext
         r.tick_base_max = 0;
     r.tick_base_max = (std::max)(tick_base, r.tick_base_max);
     const auto& entity = owner.phase6.entity_offsets;
+    const bool was_lag_peek = r.lag_peek;
     r.lag_peek = field<float>(player, entity.simulation_time) <
                  field<float>(player, entity.old_simulation_time);
+    // Diagnostic (SKEET_DIAGNOSTICS): answers whether the tick-base drop is
+    // ever visible at this sample point. Logged only when a state flips or a
+    // large drop is seen, so it is silent in normal operation.
+    if (rage::diagnostic_active() &&
+        (r.defensive != was_defensive || r.lag_peek != was_lag_peek || difference < -3))
+        rage::diagnostic("DEFENSIVE_TRACE", false,
+                         "tick_base=%d max=%d diff=%d defensive=%d lag_peek=%d exploit=%d "
+                         "choked=%d sched=%08X ts_mode=%d ts_ready=%d movement_owner=%d",
+                         tick_base, r.tick_base_max, difference, int(r.defensive),
+                         int(r.lag_peek), exploit, int(*owner.globals.choked),
+                         unsigned(owner.globals.scheduler_flags), int(network::tick_shift_status.mode),
+                         int(network::tick_shift_status.charged), int(owner.movement_owner != nullptr));
     if (*owner.globals.choked == 0) {
         ++r.lifetime;
-        r.pass = restrict_switch(extras, exploit);
+        r.pass = restrict_switch(extras);
         if (r.pass)
             r.flip = !r.flip;
     }
@@ -499,7 +513,7 @@ bool safe_head(CommandOwner& owner, const client::CommandFrame& frame, void* pla
 }
 
 // ---------------------------------------------------------------------------
-// Defensive snap + LC breaker.
+// Defensive anti-aim + LC breaker.
 bool lc_breaker_requested(const CommandOwner& owner, const client::CommandFrame& frame,
                           void* player, const client::Command& command) {
     const auto mask = std::uint32_t(owner.extra.lc_breaker.value);
@@ -514,9 +528,9 @@ bool lc_breaker_requested(const CommandOwner& owner, const client::CommandFrame&
             return interval > 0.0f ? std::int32_t(std::floor(0.5f + time / interval)) : 0;
         };
         const auto attack =
-            ticks(field<float>(player, owner.defensive.next_attack) - simulation - 1.0f);
+            ticks(field<float>(player, owner.defensive.next_attack) - simulation) - 1;
         const auto shot =
-            ticks(field<float>(weapon, owner.defensive.next_primary_attack) - simulation - 1.0f);
+            ticks(field<float>(weapon, owner.defensive.next_primary_attack) - simulation) - 1;
         if (frame.weapon_kind_124 != 9 && (attack > 0 || shot > 0))
             return true;
     }
@@ -526,39 +540,27 @@ bool lc_breaker_requested(const CommandOwner& owner, const client::CommandFrame&
     const bool crouching = (command.movement.buttons & 4u) != 0;
     return ((mask & 2u) && jumping) || ((mask & 4u) && crouching && grounded);
 }
-// Global defensive trigger mask (none selected = always): 1 on peek, 2 on reload,
-// 4 on hit, 8 if lower, 16 if higher, 32 hideshots. Any selected trigger passes.
-bool defensive_triggers_met(const CommandOwner& owner, void* player,
-                            const client::Command& command, int exploit) {
+bool quick_peeking(const CommandOwner& owner) noexcept {
+    const auto* movement = owner.movement_owner;
+    return movement && movement->quick_peek_config.enabled.value &&
+           hotkey_active(movement->quick_peek_config.hotkey.value.binding, owner.globals.input);
+}
+
+bool defensive_command_triggers_met(const CommandOwner& owner, void* player,
+                                    const client::Command& command, int exploit) {
     const auto mask = std::uint32_t(owner.extra.defensive_triggers.value);
     if (!mask)
         return true;
-    const bool has_target = owner.globals.target.handle != -1;
-    if ((mask & 1u) && has_target) {
-        const auto velocity = field<MovementVector>(player, owner.offsets.velocity_36375c23);
-        if (std::hypot(velocity.x, velocity.y) > 5.0f)
-            return true;
-    }
-    if ((mask & 2u) && (command.movement.buttons & 0x2000u))
-        return true;
-    if ((mask & 4u) && *owner.globals.current_time - behaviour.hit_time < 0.5f)
-        return true;
-    if ((mask & 24u) && has_target) {
-        const float dz = entity_origin(player).z - owner.globals.target.position[2];
-        if (((mask & 8u) && dz < -18.0f) || ((mask & 16u) && dz > 18.0f))
-            return true;
-    }
-    return (mask & 32u) && exploit == 1;
+    float height_delta = 0.0f;
+    if ((mask & 24u) && owner.globals.target.handle != -1)
+        height_delta = entity_origin(player).z - owner.globals.target.position[2];
+    return defensive_triggers_met(
+        mask, {(mask & 1u) && quick_peeking(owner), (command.movement.buttons & 0x2000u) != 0,
+               *owner.globals.current_time - behaviour.hit_time < 0.5f, height_delta, exploit == 1});
 }
-bool defensive_snap_allowed(const CommandOwner& owner, int exploit, bool backstab) {
+
+bool defensive_ping_allowed(const CommandOwner& owner) {
     const auto& extra = owner.extra;
-    const auto& r = behaviour;
-    if (!extra.defensive_snap.value || backstab ||
-        !hotkey_active(extra.defensive_snap_key.value.binding, owner.globals.input))
-        return false;
-    if (exploit < 0 || !(r.defensive || r.lag_peek) ||
-        (exploit == 1 && !extra.defensive_on_shot.value))
-        return false;
     const auto handle = owner.globals.target.handle;
     if (extra.defensive_ping_safe.value && handle != -1) {
         const void* resource =
@@ -620,11 +622,6 @@ void defensive_snap_angles(const CommandOwner& owner, const DefensiveSnapConfig&
 // each choke cycle the yaw is offset by the desync amount and that command is
 // choked; roll has its own hotkey/inverter. Phase 2's alternating micro move
 // replaces the script's fixed 0.1 forward move.
-bool quick_peeking(const CommandOwner& owner) noexcept {
-    const auto* movement = owner.movement_owner;
-    return movement && movement->quick_peek_config.enabled.value &&
-           hotkey_active(movement->quick_peek_config.hotkey.value.binding, owner.globals.input);
-}
 bool lby_breaker_active(const CommandOwner& owner) noexcept {
     const auto& extra = owner.extra;
     return extra.lby_breaker.value &&
@@ -642,9 +639,12 @@ client::ScriptCommandEnvironment live_roll_guard(const CommandOwner& owner) noex
     return guard;
 }
 void apply_lby_breaker(const CommandOwner& owner, const client::CommandFrame& frame, void* player,
-                       client::Command& command, std::uint8_t& send_packet, bool snapping) {
-    if (!lby_breaker_active(owner) || snapping || behaviour.defensive)
-        return; // defensive snap / shifted ticks own their angles
+                       client::Command& command, std::uint8_t& send_packet, bool defensive_active) {
+    if (!lby_breaker_active(owner) || defensive_active || behaviour.defensive)
+        return;
+    // DT shifting/recharging ticks belong to the tick shift owner.
+    if (network::tick_shift_status.mode == 1 && !network::tick_shift_status.charged)
+        return;
     const auto move_type = field<std::uint8_t>(player, owner.offsets.movement_type_7501cb91);
     if (move_type == 8 || move_type == 9) // noclip / ladder
         return;
@@ -738,25 +738,31 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
     auto& global = effective.global;
     auto& config = effective.config;
     const auto& extras = effective.extras;
+    const auto& extra = owner.extra;
+    const int exploit = active_exploit(owner);
+    const auto defensive = resolve_defensive_snap(extra, condition);
+    const bool defensive_available =
+        defensive.enabled && (defensive.pitch_mode || defensive.yaw_mode) && exploit >= 0 &&
+        extra.defensive_snap.value && (exploit != 1 || extra.defensive_on_shot.value) &&
+        hotkey_active(extra.defensive_snap_key.value.binding, owner.globals.input);
     if (!global.enabled.value || (frame.secondary_flags & 4u) ||
-        (!global.pitch.value && !global.yaw.value && !global.body_yaw.value)) {
+        (!global.pitch.value && !global.yaw.value && !global.body_yaw.value &&
+         !defensive_available)) {
         update_command_flags(frame.flags, owner.state.flags_130);
         return;
     }
-    const auto& extra = owner.extra;
-    const int exploit = active_exploit(owner);
     process_enemy_shots(owner, player);
     track_behaviour(owner, player, extras, exploit);
     update_manual_yaw_latch(owner);
-    // Strip IN_USE before any use gating sees it.
-    const bool using_anti_aim = on_use_anti_aim(owner, frame, player, command);
-
     // Warmup: no body yaw while the warmup period runs.
     if (extra.warmup_aa.value) {
         const auto* rules = shared_player(owner);
         if (rules && field<std::uint8_t>(rules, owner.defensive.warmup) != 0)
             global.body_yaw.value = 0;
     }
+    const bool regular_angles = global.pitch.value || global.yaw.value || global.body_yaw.value;
+    // Strip IN_USE before any use gating sees it.
+    bool using_anti_aim = regular_angles && on_use_anti_aim(owner, frame, player, command);
     // Edge yaw hotkey gates the stock Edge yaw toggle.
     if (config.edge_yaw.value && !hotkey_active(extra.edge_yaw_key.value.binding,
                                                 owner.globals.input))
@@ -772,10 +778,26 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
         eligibility_source.input_system, eligibility_source.engine_client,
         eligibility_source.hud_context, eligibility_source.find_hud};
     if (!command_eligible(
-            {true, global.pitch.value, global.yaw.value, global.body_yaw.value},
+            {true, global.pitch.value, global.yaw.value, global.body_yaw.value, defensive_available},
             {frame.flags, frame.secondary_flags}, eligibility_guard, owner.state.value_1c4,
             eligibility, owner.state.flags_130))
         return;
+
+    if (config.yaw_base.value == 1 || config.freestanding.value ||
+        config.freestanding_body_yaw.value || extra.safe_head.value || extra.anti_backstab.value ||
+        (defensive_available &&
+         (extra.defensive_ping_safe.value || (extra.defensive_triggers.value & 24))))
+        owner.phase4.target_refresh.refresh(owner.globals.target, player, command,
+                                            frame.previous_command.movement.buttons,
+                                            field<float>(&frame, 0x11C));
+    const bool defensive_allowed =
+        defensive_available && defensive_command_triggers_met(owner, player, command, exploit) &&
+        defensive_ping_allowed(owner);
+    if (!regular_angles) {
+        if (!defensive_allowed)
+            return;
+        using_anti_aim = on_use_anti_aim(owner, frame, player, command);
+    }
     const auto cached = command_uses_cached_angles(
         field<std::uint8_t>(player, owner.offsets.cached_a15c3105) != 0,
         field<std::int32_t>(player, owner.offsets.movement_type_8b5586f6), frame.flags,
@@ -791,24 +813,20 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
     if (owner.state.value_190 != previous_phase && !behaviour.pass)
         owner.state.value_190 = previous_phase;
 
-    if (config.yaw_base.value == 1 || config.freestanding.value ||
-        config.freestanding_body_yaw.value || extra.safe_head.value || extra.anti_backstab.value ||
-        (extra.defensive_snap.value &&
-         (extra.defensive_ping_safe.value || (extra.defensive_triggers.value & 25))))
-        owner.phase4.target_refresh.refresh(owner.globals.target, player, command,
-                                            frame.previous_command.movement.buttons,
-                                            field<float>(&frame, 0x11C));
     if (frame.state_104 == 8)
         return;
     owner.state.reference_yaw_258 = field<float>(owner.finisher.animation_1d8.data(), 0x80);
 
     // Feature overrides, in the reference priority: use > backstab > manual,
-    // then defensive snap and safe head when neither manual nor use is active.
+    // then defensive angles and safe head when neither manual nor use is active.
     AngleOverride override_angles;
     const auto view = engine_view_angles(owner.engine_client);
     float manual_offset = 0.0f;
     const bool manual = !using_anti_aim && manual_yaw_offset(owner, manual_offset);
     const bool backstab = !using_anti_aim && backstab_threat(owner, player);
+    const bool defensive_active = defensive_allowed && !manual && !using_anti_aim && !backstab;
+    if (!regular_angles && !defensive_active)
+        return;
     if (using_anti_aim) {
         override_angles.yaw = true;
         override_angles.yaw_value = normalize_movement_angle(view.yaw);
@@ -827,21 +845,9 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
     }
     if (manual || using_anti_aim)
         config.freestanding.value = 0;
-    bool snapping = false;
-    const bool snap_armed =
-        !manual && !using_anti_aim && !backstab && exploit >= 0 && extra.defensive_snap.value &&
-        (exploit != 1 || extra.defensive_on_shot.value) &&
-        hotkey_active(extra.defensive_snap_key.value.binding, owner.globals.input) &&
-        resolve_defensive_snap(extra, condition).enabled &&
-        defensive_triggers_met(owner, player, command, exploit);
     if (!manual && !using_anti_aim) {
-        if (snap_armed && defensive_snap_allowed(owner, exploit, backstab)) {
-            const auto snap = resolve_defensive_snap(extra, condition);
-            if (snap.enabled) {
-                snapping = true;
-                defensive_snap_angles(owner, snap, base_yaw(owner, frame, config), override_angles);
-            }
-        }
+        if (defensive_active)
+            defensive_snap_angles(owner, defensive, base_yaw(owner, frame, config), override_angles);
         if (safe_head(owner, frame, player, command)) {
             override_angles.yaw = true;
             override_angles.yaw_value =
@@ -894,8 +900,7 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
                                                       owner.globals.input),
                                         effective.jitter_ways,
                                         &extras,
-                                        &override_angles,
-                                        &angle_extras_runtime};
+                                        &override_angles};
     ActionGateGlobals globals{*owner.globals.mode,         *owner.globals.choked,
                               *owner.globals.interval,     owner.globals.scheduler_flags,
                               owner.globals.target.handle, freestanding.entities};
@@ -905,14 +910,12 @@ void command_owner_phase4(CommandOwner& owner, client::CommandFrame& frame, void
     frame.flags = angle_frame.gates.flags;
     owner.globals.scheduler_flags = globals.command_flags;
     // LC breaker: request a defensive tick-base shift (consumed by tick shift).
-    if (exploit >= 0 && lc_breaker_requested(owner, frame, player, command))
-        owner.globals.scheduler_flags |= 0x80000u;
-    // Defensive snap needs a tick-base drop to detect; request the defensive
-    // shift itself whenever an enabled snap is armed for this condition.
-    if (snap_armed)
+    // A configured defensive snap requests the shift itself, so it no longer
+    // depends on an LC breaker condition happening to fire.
+    if (exploit >= 0 && (defensive_active || lc_breaker_requested(owner, frame, player, command)))
         owner.globals.scheduler_flags |= 0x80000u;
     if (anti_aim_applied)
-        apply_lby_breaker(owner, frame, player, command, send_packet, snapping);
+        apply_lby_breaker(owner, frame, player, command, send_packet, defensive_active);
 }
 void command_owner_phase6(CommandOwner& owner, client::CommandFrame& frame, void* player,
                           client::Command& command, std::uint8_t& send_packet) {

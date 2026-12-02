@@ -1,4 +1,5 @@
 #include "skeet/anti_aim/builder.hpp"
+#include "skeet/anti_aim/eligibility.hpp"
 #include "skeet/anti_aim/jitter.hpp"
 #include <cmath>
 #include "skeet/menu/anti_aim_menu.hpp"
@@ -143,7 +144,26 @@ int main() {
         auto other = resolve_builder_config(e.global, e.config, e.extra, 2);
         check(other.config.edge_yaw.value && other.config.freestanding.value, "other states keep global edge/freestanding");
     }
-    // Defensive snap: Global defaults Off; per-condition Default/Off/Custom.
+    {
+        DefensiveTriggerInputs input;
+        check(defensive_triggers_met(0, input), "no triggers allows defensive angles immediately");
+        check(!defensive_triggers_met(1, input), "On peek waits for Quick peek assist");
+        input.peek_assist = true;
+        check(defensive_triggers_met(1, input), "Quick peek assist alone passes On peek");
+        check(!defensive_triggers_met(2, input), "Quick peek assist does not pass an unselected trigger");
+        input.peek_assist = false;
+        input.reload_pressed = true;
+        check(defensive_triggers_met(3, input), "another selected trigger can pass while On peek waits");
+
+        std::uint32_t flags = 0;
+        check(!command_eligible({true, 0, 0, 0}, {}, {}, -1, {}, flags),
+              "no regular or defensive angles stays ineligible");
+        check(command_eligible({true, 0, 0, 0, true}, {}, {}, -1, {}, flags),
+              "defensive angles are eligible with all regular angle modes off");
+        check(!command_eligible({true, 0, 0, 0, true}, {0, 4}, {}, -1, {}, flags),
+              "defensive-only angles honor the frame guard");
+    }
+    // Defensive anti-aim: Global defaults Off; per-condition Default/Off/Custom.
     {
         Settings d;
         check(!resolve_defensive_snap(d.extra, 0).enabled, "Global snap defaults Off");
@@ -224,6 +244,42 @@ int main() {
         check(y.extra.builder_way_values[2].value == x.extra.builder_way_values[2].value &&
               y.extra.builder_extra_flags[0].value == f[0].value &&
               y.extra.builder_extra_values[7].value == n[7].value, "extras round trip");
+    }
+    // Override global inherits Global on a state nobody configured yet, and
+    // Freestanding body yaw only shows where solve_covered_body can actually run.
+    {
+        Settings z;
+        z.global.pitch.value = 1;
+        z.global.yaw.value = 1;
+        z.global.body_yaw.value = 2;
+        z.config.yaw_offsets.value[1] = 17;
+        MenuInput zin; Tab ztab; ztab.menu_input = &zin; WidgetIdentities zids;
+        AntiAimMenu zmenu(ztab, z.registry, zids);
+        auto* zcond = static_cast<ComboBox*>(zmenu.find(0x9A000001u));
+        auto* zover = static_cast<Checkbox*>(zmenu.find(0x9A020001u));
+        zcond->set_value(4);
+        zover->set_value(true);
+        const auto seeded = resolve_builder_config(z.global, z.config, z.extra, 4);
+        check(seeded.global.pitch.value == 1 && seeded.global.yaw.value == 1 &&
+              seeded.global.body_yaw.value == 2 && seeded.config.yaw_offsets.value[1] == 17,
+              "first override inherits Global instead of turning every mode Off");
+        zcond->set_value(5);
+        z.extra.builder_values[3].value[5] = 5;
+        zover->set_value(true);
+        check(resolve_builder_config(z.global, z.config, z.extra, 5).global.yaw.value == 5,
+              "override leaves an already configured state alone");
+
+        auto* zbase = static_cast<ComboBox*>(zmenu.find(0x1D43759Bu));
+        auto* zbody = static_cast<ComboBox*>(zmenu.find(0x4D6D88C6u));
+        auto* zfree = static_cast<Checkbox*>(zmenu.find(0x2716923Fu));
+        zbody->set_value(2);
+        zbase->set_value(1);
+        check(zfree->visible, "At targets shows freestanding body yaw");
+        zbase->set_value(0);
+        check(!zfree->visible, "Local view hides freestanding body yaw");
+        zbase->set_value(1);
+        zbody->set_value(0);
+        check(!zfree->visible, "body yaw Off hides freestanding body yaw");
     }
     std::puts("PASS: builder conditions, isolated menu edits, Global fallback, config reload and persistence");
 }

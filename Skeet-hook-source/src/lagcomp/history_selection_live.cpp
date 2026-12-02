@@ -70,7 +70,14 @@ bool select_target_history_record(
     LagRecord& destination, std::uint32_t& output_flags, const HistorySelectionBindings& bindings,
     const animation::BoneRuntime& bones, const MovementExtrapolationLiveBindings& movement,
     const client::CommandBudgetBindings& budget, const LagRecord** selected_source,
-    std::int32_t* predicted_ticks, RebuildUsage* usage) {
+    std::int32_t* predicted_ticks, RebuildUsage* usage, RecordSelectionFailure* failure) {
+    const auto reject = [&](RecordSelectionFailure reason) {
+        if (failure)
+            *failure = reason;
+        return false;
+    };
+    if (failure)
+        *failure = RecordSelectionFailure::none;
     if (usage)
         *usage = {};
     if (predicted_ticks)
@@ -86,11 +93,11 @@ bool select_target_history_record(
     const auto choice = rage::prepare_target_record_copy(traversal, requested_tick, entity.interval,
                                                          options, destination, output_flags);
     if (!choice.source)
-        return false;
+        return reject(RecordSelectionFailure::no_usable_record);
     if (extrapolation.validate_record &&
         (!record_geometry_valid(*choice.source) ||
          record_precedes_discontinuity(owner.history, choice.source->header.simulation_tick)))
-        return false;
+        return reject(RecordSelectionFailure::validation);
     const bool rebuild_pose = bool(extrapolation.rebuild_pose);
     const auto plan = rebuild_pose ? ExtrapolationPlan{}
                                    : live_plan(owner.history, choice.ordinal, options, entity.interval, budget);
@@ -125,14 +132,14 @@ bool select_target_history_record(
             ticks > client::query_command_budget(budget) ||
             extrapolate_lag_record(player, owner, destination, std::int32_t(ticks),
                                     extrapolation.movement, movement, true) != ticks)
-            return false;
+            return reject(RecordSelectionFailure::forecast);
         output_flags |= 0x20u;
     } else if (!rebuild_pose && (options & 1u) && !choice.ordinal && owner.history.count > 1) {
         if (plan.ticks > 0) {
             const auto result = model_alternative_history_record(frame, player, owner, destination,
                                                                  plan.ticks, bindings.alternative);
             if (result < 0)
-                return false;
+                return reject(RecordSelectionFailure::forecast);
             if (result > 0 || (owner.native.flags & 0x100u))
                 output_flags |= 0x40u;
         } else {
@@ -142,7 +149,7 @@ bool select_target_history_record(
                 const auto result = extrapolate_lag_record(player, owner, destination, ticks,
                                                            extrapolation.movement, movement);
                 if (result < 0)
-                    return false;
+                    return reject(RecordSelectionFailure::forecast);
                 if (predicted_ticks && result > 0)
                     *predicted_ticks = result;
                 if (result > 0)
@@ -157,7 +164,7 @@ bool select_target_history_record(
                                            rebuild_pose, entity.interval);
         if (rebuild_pose) {
             if (!(destination.header.flags & 4u))
-                return false;
+                return reject(RecordSelectionFailure::forecast);
         } else if (had_alternatives && !(output_flags & 0x40u)) {
             const auto input = capture_record_hypothesis_input(player, owner, destination, entity);
             resolver_runtime::build_hypotheses(destination, input, player, bones);
@@ -169,13 +176,13 @@ bool select_target_history_record(
                                extrapolation.attachments, bones, rebuild_pose && (output_flags & 0x20u));
     if (rebuild_pose && (output_flags & 0x20u)) {
         if (!record_geometry_valid(destination))
-            return false;
+            return reject(RecordSelectionFailure::validation);
         if (predicted_ticks)
             *predicted_ticks = subtract(destination.header.simulation_tick, choice.source->header.simulation_tick);
     }
     if (extrapolation.validate_record &&
         (!record_time_valid(destination, timing) || !record_geometry_valid(destination)))
-        return false;
+        return reject(RecordSelectionFailure::validation);
     if (selected_source && destination.header.field_00)
         *selected_source = choice.source;
     if (usage)

@@ -1,7 +1,19 @@
 #pragma once
 #include "records.hpp"
+#include <optional>
 
 namespace skeet::lagcomp {
+struct AirborneHistoryRollback {
+    std::optional<std::int32_t> last_receive_tick;
+    std::optional<std::int32_t> boundary_receive_tick;
+    std::int32_t raw_simulation_tick = 0;
+    bool awaiting_advance = false;
+
+    bool observe(std::int32_t simulation_tick, std::int32_t receive_tick, bool airborne) noexcept;
+    bool allows_record(std::int32_t receive_tick) const noexcept;
+    bool allows_recovery_pose(std::int32_t simulation_tick, std::int32_t receive_tick) const noexcept;
+};
+
 struct SimulationTickSpan {
     std::int32_t first, last, count;
 };
