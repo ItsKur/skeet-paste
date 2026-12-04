@@ -1,6 +1,5 @@
 #pragma once
 #include "skeet/client_menu.hpp"
-#include <array>
 
 namespace skeet::ui {
 // AA / Fake lag, 0x434885A6..0x434886CD, and Other,
@@ -36,13 +35,7 @@ public:
     }
 
 private:
-    static void defensive_changed(void*, Widget&);
-    static void lby_changed(void*, Widget&);
     Tab& tab_;
     Category category_;
-    Checkbox* defensive_ping_safe_ = nullptr;
-    Checkbox* defensive_on_shot_ = nullptr;
-    MultiSelect* defensive_triggers_ = nullptr;
-    std::array<Widget*, 8> lby_widgets_{}; // LBY breaker rows shown while it is enabled
 };
 } // namespace skeet::ui

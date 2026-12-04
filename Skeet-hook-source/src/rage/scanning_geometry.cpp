@@ -11,7 +11,7 @@ ScanIntersection intersect_scan_hitboxes(const RageRay& ray,
     std::uint32_t limit = 0x7fffffffu;
     for (const auto index : order) {
         if (index >= hitboxes.size())
-            break;
+            continue; // short (custom) models: skip missing arms, still reach legs
         const auto& hitbox = hitboxes[index];
         if (rank[static_cast<std::uint32_t>(hitbox.hitgroup) & 15u] > limit)
             break;

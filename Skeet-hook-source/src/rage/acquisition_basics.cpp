@@ -80,11 +80,14 @@ bool target_history_is_usable(const client::NativePlayerStateLayout& state,
                               std::uint32_t entity_index, float interval) noexcept {
     const auto index = entity_index & 63U;
     const auto mask = 1U << (index & 31U);
+    const auto earliest_live = integer(read<std::uint32_t>(&state, 0x168) - 1U);
+    const auto tick = lagcomp::time_to_tick(read<float>(&state, 0x110), interval);
+    if ((state.flags & 0x200U) && history.count && tick < earliest_live &&
+        tick < history.at(0).header.simulation_tick)
+        return false;
     if (!(read<std::uint32_t>(&frame, 0x1EC + (index >> 5) * 4U) & mask))
         return true;
-    const auto tick = lagcomp::time_to_tick(read<float>(&state, 0x110), interval);
-    const auto receive = read<std::uint32_t>(&state, 0x168);
-    if (tick >= integer(receive - 1U))
+    if (tick >= earliest_live)
         return true;
     if (read<std::int32_t>(&state, 0x1D4) <= 1)
         return false;

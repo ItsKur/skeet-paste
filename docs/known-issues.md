@@ -59,7 +59,13 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 - Verified in source, 2026-11-30, ed6627e+wip. tick_shift_owner_phase1 publishes the current mode for phase 4. command_owner_phase4 applies eligible defensive angles as soon as Double Tap and the selected triggers allow it. An empty mask passes. On peek follows active Quick peek assist, including its hotkey. Defensive angles can run with regular angles Off. Air-crouching Default inherits In-air before Global. Since 2026-12-01, an active defensive snap requests the tick-base shift (`0x80000`) itself and no longer needs an LC breaker condition. The LBY breaker pauses while Double Tap recharges. Saved config IDs are unchanged.
 - In-game verification pending for toggle transitions and airborne profiles. Feature request draft: Investigate defensive flick once a reference or precise expected behavior is available.
 
-**Airborne defensive AA and stale shot records**
+**Captured poses during defensive flicks (issue #3)**
+
+- Verified offline, 2026-12-03, `aaed1c0+wip`. A historical request can resolve to a different captured tick. Rage acquisition uses that capture's tick when it is inside the rewind window. Exact endpoint requests preserve the capture's primary and alternate hitbox matrices. Candidate collection and lookup skip same-tick captures and stop at a recorded discontinuity.
+- Stock replay holds the previous angles across missing ticks when the capture matches the start of the replay and the observed change reaches 45 degrees of pitch or 60 degrees of yaw. Rage acquisition bypasses buffered history while an observed simulation rollback leaves the live tick behind the newest capture.
+- `skeet_rage_history_tests` covers capture selection, rewind tick mismatch, pitch and yaw changes, yaw wraparound, and rollback recovery. In-game hit rate remains unresolved.
+
+**Airborne defensive AA and stale shot records (historical)**
 
 - Verified live, 2026-12-01, `ed6627e+wip`. Session `1812043338907006`, epoch 3, target 7. All 11 unconfirmed shots had nonzero recorded vertical velocity. Commands `195833` and `195849` reused simulation tick `111629` and identical origin at ages 20 and 36, both at 100% estimated hitchance. Replay with `python tools/resolver_report.py "<game dir>" --command 195849` from `Skeet-hook-source`.
 - Verified in source. `simulation_tick_span` clamps negative deltas to zero. `prepare_history_capture` requires a new tick above the ring head for insertion. `target_history_is_usable` can accept that ring before checking live simulation time. A rollback can therefore leave the previous pose eligible.
@@ -126,7 +132,8 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
 - To try: copy `lua/*.lua` into the game working directory under `lua\`, enable them in the menu script list, use the Lua tab.
 
 ### KB-010 — Anti-aim settings that silently did nothing
-- Component: anti-aim. Status: **Implemented-unverified** (2026-12-02). Audit of `src/anti_aim/`.
+- **Superseded** (2026-12-03, `aaed1c0+wip`). The entire AA menu and runtime were restored
+  to upstream `972cbaf`. The notes below describe the former native extensions.
 - Fixed port/logic bugs: `angles.cpp` "Add yaw" read `AngleExtrasRuntime::side`, written only inside
   the body-yaw block, so it added 0 whenever Body yaw was Off — it now takes the side from the yaw
   modifier's own sign (parity breaks a tie); the struct and its global are gone.
@@ -149,3 +156,50 @@ Entries recovered from auto-memory carry their original date; evidence I re-chec
   the extras condition-local would let their zero defaults override Global with no Default sentinel.
 - Not verified: no in-game test. Angles changed, so Add yaw, Range+Rotate, LC breaker and Delay tick
   all need a live HvH check. `skeet_anti_aim_builder_tests` pass; `skeet_client.dll` links clean.
+
+### KB-011 - Embedded rage reference image
+
+- Verified statically on 2026-12-03 at `aaed1c0+wip`. In the supplied `gamesense.dll`,
+  PE resource `BINARY` / 102 / 1049 starts at RVA `0x5FCA08`. Its length is
+  `0x2FC000` and its SHA-256 is
+  `d259472fd84e47d00975666b205fbacb68bb196303e1edd998655abf42c2802c`.
+  Extract with pefile's `get_data(rva, size)` and disassemble as flat x86 at `0x43310000`.
+- At `0x4341E3F4`, `push 6` precedes the remainder store at `0x4341E3F6`,
+  matching the existing record-preparation anchor.
+- `0x434803E5` through `0x434804E2` matches the descriptor identities in
+  `Skeet-hook-source/src/rage/owner_settings.cpp`. Minimum damage, override damage,
+  and multipoint scale have immediate defaults of 10, 10, and 90.
+- `0x43402E76` onward allocates two `0x1800` spread planes and stores their pointers
+  at `0x43478C60` and `0x43478C64`. The first loop loads `0x100` iterations.
+  See `Skeet-hook-source/src/rage/spread_storage.cpp`.
+- `0x433604A7` stores the 32-sample estimate on the candidate. The ranker at
+  `0x433604B6` reads the temporary point's chance initialized to 1.0 at
+  `0x4335F7F8`. Point selection then overwrites the candidate. `scan_candidate`
+  now uses the estimate for ranking and leaves the firing threshold to the
+  final hitchance check.
+- The alternate branches at `0x4336077F` and `0x433607F9` depend on the body and
+  safe preferences. `select_rage_points` keeps those alternates and fills an
+  available slot with a different hitgroup when needed. See the AWP trace in
+  `docs/weapon-audit.md` and `skeet_rage_targeting_tests`.
+
+### KB-012 — Neverlose script: `bad argument #3 to 'constructor' (invalid argument)`
+- Symptom: a Neverlose script (e.g. Persistence Legacy) fails at `[string "compat"]:177` in `group:add`.
+- Cause: native `ui.new_*` (`UiModule::parse_target`, `0x4341E5EF`) rejects a name of 124+ bytes
+  (`"Lua".."B"..name` must fit a 128-byte key). The adapter passed `group path / label`, which
+  deep groups or colour-coded labels overflow.
+- Fix: `control_name` in `src/script/neverlose_compat.inc` falls back to the bare label, then
+  truncates at a UTF-8 boundary. Covered by `tests/lua/neverlose_compat_test.lua`.
+  Status: **Implemented-unverified** in game, 2026-12-03.
+- Next failure, `compat:67 attempt to perform arithmetic on local 'value'`: pui's `update` calls
+  `list:set(list[#list])` (nil when emptied, else an entry name). `item:set` for lists now maps a
+  name to its index and ignores nil.
+- Next, `compat:197 bad argument #4 to 'constructor' (function expected)`: Neverlose allows
+  `group:button(label)` with no callback; the adapter now passes a no-op to `ui.new_button`.
+
+## Neverlose script bar/decoration ignores clicks
+- Symptom: a Neverlose script's own menu bar (e.g. the Persistence bottom nav) draws, but clicking it does nothing.
+- Cause: the script reads a `ui.get_style` slot the adapter did not know ("Selection"), got nil, and errored inside its pcall'd render loop on hover, before its click check ran.
+- Fix: `ui.get_style` in `src/script/neverlose_compat.inc` answers every slot and falls back to the text colour. Covered by `tests/lua/neverlose_api_test.lua`. Verified offline 2026-12-04; not yet in game.
+
+## Clicks on a Neverlose script window reach the skeet menu / game
+- Fix (2026-12-04): host extension `client.block_mouse(x, y, w, h)` (`src/script/client_queries.cpp`) registers a rect for ~150 ms; `input::Runtime::dispatch` (`src/input/dispatch.cpp`) keeps presses and wheel inside a live rect from skeet windows and the game, and masks the held button on later move messages (skeet derives presses from them). Lua `key_state` still sees the click. The NL script window registers itself, its popups and a 90 px band below it (script bars). Verified offline (Lua tests, CTest); not yet in game.

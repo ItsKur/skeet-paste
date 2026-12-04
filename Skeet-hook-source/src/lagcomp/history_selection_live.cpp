@@ -112,10 +112,11 @@ bool select_target_history_record(
             float(requested_tick) * entity.interval,
             entity.interval, bindings.matrix_scratch, output_flags, bindings.rotation,
             use_endpoint);
-        if (!(use_endpoint && fraction == 1.0f) &&
+        if ((output_flags & 0x10u) && !(use_endpoint && fraction == 1.0f) &&
             (older->header.flags & 4u))
             animation_rebuilt = owner.animation_rebuilt(choice.ordinal + 1u);
-        effective_tick = window.last;
+        if (output_flags & 0x10u)
+            effective_tick = window.last;
     }
     const bool had_alternatives = (choice.source->header.flags & 0x80u) != 0;
     if (rebuild_pose && effective_tick > choice.source->header.simulation_tick) {

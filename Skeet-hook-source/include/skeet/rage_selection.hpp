@@ -43,8 +43,8 @@ struct RagePointSelection {
     std::size_t alternate_second = no_rage_point;
     std::uint32_t candidate_flags = 0;
 };
-// Complete selection loop 0x4336070E..0x43360869. Returned indices identify
-// the original evaluated point records to copy; unassigned slots stay untouched.
+// Based on 0x4336070E..0x43360869, with a different-hitgroup fallback when needed.
+// Returned indices identify evaluated point records to copy.
 // Equal priorities retain the first point. Masking applies only to primary choice.
 RagePointSelection select_rage_points(std::span<const RagePointScore> points,
                                       std::uint32_t priority_mask, bool prefer_body,

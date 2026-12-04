@@ -16,6 +16,7 @@ struct HistoryResolverInput {
     float maximum_yaw; // earlier433EAEEB result, default58 when state is absent
     float initial_speed_fraction; // earlier animation+11C sample
     std::uint32_t player_table_offset; // earlier networkable index *20
+    bool simulation_rollback = false; // current enemy packet regressed past the previous one
 };
 struct HistoryResolverScratch {
     // Enclosing4340C971 stack+0x328..0x330 (decompiler stack10B8). The original
@@ -59,6 +60,7 @@ struct HistoryResolverUpdateResult {
     float animation_publish_layer_weight; // native stack13AC, not an address
     float speed_fraction; // native stack1294, updated after each animation step
     bool animation_rebuilt = false;
+    bool defensive_flick = false;
 };
 // Complete43411A37..43414F3C. Resolver policy, inline feedback and animation
 // stepping execute here; only genuine engine/CRT operations are bound. The

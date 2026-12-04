@@ -92,6 +92,26 @@ RagePointSelection select_rage_points(std::span<const RagePointScore> points,
             }
         }
     }
+    // Keep a different hitgroup in case the primary ray fails final hitchance.
+    const auto group = points[result.primary].hitgroup;
+    if (result.alternate_second != no_rage_point ||
+        (result.alternate_first != no_rage_point && points[result.alternate_first].hitgroup != group))
+        return result;
+    auto alternate = no_rage_point;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (points[i].hitgroup != group &&
+            (alternate == no_rage_point || points[i].priority > points[alternate].priority))
+            alternate = i;
+    }
+    if (alternate != no_rage_point) {
+        if (result.alternate_first == no_rage_point) {
+            result.alternate_first = alternate;
+            result.candidate_flags |= 8U;
+        } else {
+            result.alternate_second = alternate;
+            result.candidate_flags |= 0x10U;
+        }
+    }
     return result;
 }
 

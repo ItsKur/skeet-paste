@@ -125,8 +125,9 @@ bool select_fake_lag_limit(FakeLagState& state, const PacketFrame& frame, float 
 }
 
 void apply_fake_lag_send_gate(const FakeLagState& state, const PacketFrame& frame,
-                              std::uint32_t flags, std::uint8_t& send_packet) noexcept {
-    if (!(flags & 0x600U) && frame.choked < frame.limit && frame.choked < state.target)
+                              std::uint32_t flags, std::uint8_t& send_packet,
+                              bool air_lag) noexcept {
+    if (!(flags & 0x600U) && frame.choked < frame.limit && (air_lag || frame.choked < state.target))
         send_packet = 0;
 }
 bool fake_lag_pending(std::int32_t configured_limit, const PacketFrame& frame,

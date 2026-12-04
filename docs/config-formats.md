@@ -16,6 +16,8 @@
 `src/config_storage/` — blob_value, config_stream_view, named_storage, native_blob(_owner), owner, preserved, presets, preset_runtime, registry_binding, settings_capture, settings_owner, settings_persistence, storage. Headers: `include/skeet/config_storage/`. Old configs with removed settings still load; unknown/ignored values are tolerated (Expected; see `RESOLVER_SETTINGS.md`).
 Menu persistence also depends on the Windows registry binding (`registry_binding.cpp`); a recent commit "restore REG_SZ menu settings" (7a6748c) touched startup for that.
 
+Tile drags previously changed the grid without triggering a settings write. `MenuWindow::finish_resize` now commits changed tile positions and sizes on release. Capture and startup restore share the existing 17-category slot mapping, including separate slots for Anti-aimbot angles and Fake lag. Verified offline (2026-11-20, `aaed1c0+wip`) by `skeet_persist_trigger_tests` and `skeet_menu_persistence_tests`. A live restart remains unverified.
+
 ## Export stream format (Historical, from memory `neverlose-config-format`; not re-verified)
 Skeet export = base64 of: magic `600DC0DE`, version 2, mask `92CA5DF1`, records `{u16 size, u8 type, u8 pad, u32 hash}`; weapon groups are type-12 blobs holding nested streams; hashes in `src/rage/group_storage.cpp`, enable flags in `rage_clipboard.hpp`.
 Converter: `configs/kizaru_from_neverlose.py` (reads a Neverlose cfg: base64 msgpack with djb2-hashed keys → produces `configs/kizaru.txt`). Full decoding notes: memory file `neverlose-config-format`.

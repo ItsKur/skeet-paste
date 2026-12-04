@@ -29,11 +29,13 @@ std::vector<ScriptRecord> discover_scripts(std::span<const BuiltinModule> builti
             {module.modified, std::uint8_t(startup), manager_detail::utf16(module.name)});
     }
     if (auto directory = files.current_directory()) {
-        for (unsigned pass = 0; pass != 2; ++pass) {
+        for (unsigned pass = 0; pass != 3; ++pass) {
             for (const auto& file : files.enumerate_lua(*directory)) {
                 if (file.filename.size() < 4)
                     throw std::invalid_argument("NT script filename is shorter than its extension");
                 auto name = file.filename.substr(0, file.filename.size() - 4);
+                if (pass == 2)
+                    name.insert(0, u"neverlose_scripts/");
                 if (!settings)
                     throw std::logic_error("Script discovery requires the native settings owner");
                 const auto hash = script_name_hash(std::u16string_view(name)) ^ 0x92CA5DF1;
@@ -57,6 +59,8 @@ std::vector<ScriptRecord> discover_scripts(std::span<const BuiltinModule> builti
                 if (!directory->empty() && directory->back() != u'\\')
                     directory->push_back(u'\\');
                 directory->append(u"lua");
+            } else if (pass == 1) {
+                directory->append(u"\\neverlose_scripts");
             }
         }
     }

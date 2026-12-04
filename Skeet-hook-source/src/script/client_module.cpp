@@ -42,7 +42,9 @@ constexpr std::array names{"set_event_callback",
                            "get_model_name",
                            "register_esp_flag",
                            "current_threat",
-                           "request_full_update"};
+                           "request_full_update",
+                           "get_game_directory",
+                           "block_mouse"};
 }
 int ClientModule::entry(void* state) {
     auto* owner = static_cast<ClientModule*>(closure_context(state, client_detail::first_upvalue));

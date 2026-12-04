@@ -39,6 +39,9 @@ std::uint32_t convar_integer(const void* object) noexcept {
 void clear_packets(client::PlayerState& owner) noexcept {
     write(&owner.native, 0x234, std::uint32_t(0));
     owner.native.field_238 = 0;
+    write(&owner.native, 0x1C0, 0.0f);
+    write(&owner.native, 0x178, 0.0f);
+    owner.resolver_detection.yaw_direction = owner.resolver_detection.pitch_direction = 0;
 }
 void set_absolute_origin(void* player, const Vector& value, const EntityStateRuntime& entity) {
     if (!entity.set_absolute_origin)
@@ -282,8 +285,10 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
         }
         auto frame = prepare_cached_history_frame(owner, b.records, player, index == local_index,
                                                   entity, b.prelude);
-        if (!frame.ready)
+        if (!frame.ready) {
+            clear_packets(owner);
             continue;
+        }
         const auto max_yaw = maximum_yaw(frame.animation_state);
         const auto old_index = owner.native.resolver_index;
         auto receive = sample_receive_tick(entity.engine, entity.receive_interval);
@@ -358,8 +363,8 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
             if (!b.configuration.jitter_enabled())
                 evidence.decision = resolver_runtime::JitterDecision::correction_disabled;
         }
-        if (enemy && frame.ticks.count) {
-            if (owner.history.count) {
+        if (enemy && (frame.ticks.count || changed)) {
+            if (frame.ticks.count && owner.history.count) {
                 const auto tick = time_to_tick(read<float>(&owner.native, 0x110), entity.interval);
                 if (tick < subtract(read<std::int32_t>(&owner.native, 0x168), 1) &&
                     tick < owner.history.at(0).header.simulation_tick) {
@@ -368,28 +373,30 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                           sample_receive_tick(entity.engine, entity.receive_interval));
                 }
             }
-            ResolverDetectionState detection{bool(player_table[table_offset + 6]),
-                                             read<float>(&owner.native, 0x1C0),
-                                             read<float>(&owner.native, 0x178),
-                                             read<std::uint16_t>(&owner.native, 0xA6),
-                                             {}};
+            auto& detection = owner.resolver_detection;
+            detection.enabled = bool(player_table[table_offset + 6]);
+            detection.yaw_duration_1c0 = read<float>(&owner.native, 0x1C0);
+            detection.pitch_duration_178 = read<float>(&owner.native, 0x178);
+            detection.field_a6 = read<std::uint16_t>(&owner.native, 0xA6);
             for (unsigned mode = 0; mode < 4; ++mode)
                 detection.selection.attempt_by_mode[mode] =
                     owner.native.resolver_slots[mode].attempt;
             detection.selection.status = owner.native.resolver_status;
             const auto packets = history_timeline(owner);
             update_resolver_detection(
-                detection, {frame.ticks.count, entity.interval, read<float>(&owner.native, 0x118),
+                detection, {flags & 1u ? 0 : frame.ticks.count, entity.interval,
+                            read<float>(&owner.native, 0x118),
                             owner.native.reference_yaw,
                             read<float>(player, entity.offsets.eye_angles), packets});
             player_table[table_offset + 6] = std::uint8_t(detection.enabled);
             write(&owner.native, 0x1C0, detection.yaw_duration_1c0);
             write(&owner.native, 0x178, detection.pitch_duration_178);
+            write(&owner.native, 0xA6, detection.field_a6);
             for (unsigned mode = 0; mode < 4; ++mode)
                 owner.native.resolver_slots[mode].attempt =
                     detection.selection.attempt_by_mode[mode];
             owner.native.resolver_status = detection.selection.status;
-            if (detection.enabled)
+            if (frame.ticks.count && detection.enabled)
                 update_history_environment(
                     owner, player, scratch.environment,
                     {b.globals.local_origin, frame.ticks.count,
@@ -451,6 +458,7 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                     b.globals.frame_time, saved_origin};
                 b.globals.frame_time = entity.interval;
                 float layer_weight = read<float>(&owner.native, 0x394);
+                bool defensive_flick = false;
                 if (enemy) {
                     update_history_packet_direction(owner, flags, frame.ticks.last,
                                                     entity.interval);
@@ -495,16 +503,20 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                         physics,
                         resolver_source.animation,
                         resolver_source.environment};
+                    const bool simulation_rollback = !(flags & 5u) &&
+                        newest_packet_simulation_rollback(history_timeline(owner));
                     const auto result = update_history_resolver(
                         owner, player, frame.animation_state, seed, frame.ticks, shot, flags,
-                        {old_index, max_yaw, fraction, table_offset}, scratch.resolver, resolver);
+                        {old_index, max_yaw, fraction, table_offset, simulation_rollback},
+                        scratch.resolver, resolver);
                     layer_weight = result.animation_publish_layer_weight;
                     fraction = result.speed_fraction;
                     animation_rebuilt = result.animation_rebuilt;
+                    defensive_flick = result.defensive_flick;
                 }
                 publish_history_animation(owner, player, frame.animation_state, frame.ticks.last,
-                                          frame.ticks.count, fraction, layer_weight, flags, saved,
-                                          publication);
+                                          frame.ticks.count, fraction, layer_weight,
+                                          defensive_flick, flags, saved, publication);
             }
         }
         publish_record(owner, player, frame, active, enemy, player_table[table_offset + 5] != 0,

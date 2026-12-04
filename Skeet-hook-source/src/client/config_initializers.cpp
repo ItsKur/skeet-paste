@@ -1,7 +1,6 @@
 #include "skeet/client/config_initializers.hpp"
 #include "skeet/client/native_startup.hpp"
 #include "skeet/anti_aim/config.hpp"
-#include "skeet/anti_aim/extra_settings.hpp"
 #include "skeet/esp/config.hpp"
 #include "skeet/esp/effects_config.hpp"
 #include "skeet/esp/other_config.hpp"
@@ -98,10 +97,8 @@ void anti_aim_body_yaw(void* context) { //43490C2C, descriptor434685A8
     auto& source = bindings(context);
     append(source, source.anti_aim.body_yaw);
     source.anti_aim.body_yaw.value = 0;
-    // Register this hook's own additional anti-aim controls alongside the
-    // recovered globals, so they persist and are available when the AA menu is
-    // built. This runs in the same startup phase as the recovered descriptors.
-    anti_aim::initialize_anti_aim_extra_settings(source.configuration, source.anti_aim_extra);
+    initialize_boolean_config(source.configuration.descriptors, source.anti_aim.defensive_flick,
+                              anti_aim::defensive_flick_config_hash);
     if (source.restriction_tests)
         misc::initialize_restriction_test_config(source.configuration, *source.restriction_tests);
 }

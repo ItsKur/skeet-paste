@@ -5,7 +5,7 @@
 #include <immintrin.h>
 
 namespace skeet::rage::scan_detail {
-void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t health, void* player,
+void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t health,
             BallisticEntity target, const Geometry& geometry, TargetPoint& point) {
     const auto original = point.position;
     const auto reference = point.reference_position;
@@ -110,7 +110,7 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
             ? evaluate_scan_safe_hitchance(
                   {context.origin, basis, bullet.range, point.hitgroup, minimum, geometry.views()},
                   context.samples, context.box_clipper)
-            : normal_chance(context, player, geometry, basis, bullet.range, point.hitgroup,
+            : normal_chance(context, geometry, basis, bullet.range, point.hitgroup,
                             minimum);
     point.chance = chance.fraction;
 }

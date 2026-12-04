@@ -84,12 +84,14 @@ float safe_multiplier(const ScanContext& context, const ScanPolicy& policy, std:
     const auto info = context.ballistics.entity_info(target);
     if (hitgroup_armored(info.armor, info.helmet, point.hitgroup))
         damage = (bullet.armor_ratio * 0.5f) * damage;
-    const auto integer = _mm_cvttss_si32(_mm_set_ss(damage));
-    const auto shots = rage_detail::shots_to_kill(health, integer);
+    const auto pellets = std::max(1U, bullet.reserved);
+    const auto per_pellet = _mm_cvttss_si32(_mm_set_ss(damage));
+    const auto volley = rage_detail::signed_word(std::uint32_t(per_pellet) * pellets);
+    const auto shots = rage_detail::shots_to_kill(health, volley);
     const auto required =
         maximum_number(float(policy.minimum_damage), float(health) / float(shots));
     return damage == 0.0f ? rage_detail::hitgroup_multipliers[std::uint32_t(point.hitgroup) & 15U]
-                          : required / damage;
+                          : required / (damage * float(pellets));
 }
 }
 namespace scan_detail {
@@ -122,11 +124,10 @@ RageSpreadBasis spread_basis(const RageVector& axis) noexcept {
     const auto basis = rage_point_detail::basis_from_axis(axis);
     return {axis, basis.side, basis.upper};
 }
-RageHitchance normal_chance(const ScanContext& context, void* player, const Geometry& geometry,
+// No cache lookup here: every consumer of the player slot calls players.get() itself.
+RageHitchance normal_chance(const ScanContext& context, const Geometry& geometry,
                             const RageSpreadBasis& basis, float range, std::int32_t hitgroup,
                             float minimum) {
-    const auto index = engine::invoke<std::int32_t>(static_cast<std::byte*>(player) + 8, 10);
-    (void)context.players.get(std::uint32_t(index));
     return evaluate_rage_hitchance(
         {context.origin, basis, range, geometry.primary, context.record_count, hitgroup, minimum},
         context.samples, context.box_clipper);
@@ -212,6 +213,7 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
     for (const auto& descriptor : points) {
         TargetPoint point{};
         point.hitbox = point.hitgroup = -1;
+        float estimated_chance = 1.0f;
         auto bullet = prepare_target_bullet(context.weapon, context.weapon_item_offset,
                                             context.allow_penetration);
         const auto projected =
@@ -258,7 +260,6 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
                     point.hitbox = projected.hitbox;
                     point.hitgroup = projected.hitgroup;
                     point.flags = flags;
-                    point.chance = 1.0f;
                     if (bullet.flags & 2U) {
                         const auto index = candidate.entity_index & 63U;
                         context.target_mask[index >> 5] |= 1U << (index & 31U);
@@ -276,23 +277,20 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
                                                                 point.hitgroup, minimum,
                                                                 geometry.views()},
                                                                context.samples, context.box_clipper)
-                                : scan_detail::normal_chance(context, request.target_player,
-                                                             geometry, basis, bullet.range,
+                                : scan_detail::normal_chance(context, geometry, basis, bullet.range,
                                                              point.hitgroup, minimum);
-                        //433604A7 writes evaluation+38. The temporary point's
-                        //chance remains1 until selection/refinement copies it.
-                        candidate.primary.chance = chance.fraction;
+                        estimated_chance = chance.fraction;
                     }
-                    point.priority = rage_point_priority(
-                        {point.damage, point.hitgroup, point.flags, point.chance, 0}, requirements);
                 }
             }
         }
-        RagePointScore score{point.damage, point.hitgroup, point.flags, point.chance,
-                             point.priority};
+        // The scan estimate ranks points. Final ballistic sampling enforces hitchance.
+        RagePointScore score{point.damage, point.hitgroup, point.flags, 1.0f};
         admission.evaluation_flags = context.configuration_flags;
         if (admit_rage_point(score, requirements, admission, descriptor.position,
                              descriptor.flags)) {
+            point.chance = score.chance = estimated_chance;
+            point.priority = rage_point_priority(score, requirements);
             point.reference_position = admission.reference.position;
             point.reference_damage = admission.reference.damage;
             point.descriptor_weight = descriptor.scale;
@@ -306,14 +304,14 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
     candidate.weapon_priority_enabled = (evaluation.record.header.player_flags & 1U) != 0;
     select_target_points(candidate, accepted, admission.priority_mask);
     if (candidate.primary.damage && (candidate.primary.flags & 2U)) {
-        scan_detail::refine(context, policy, candidate.health, request.target_player, target,
+        scan_detail::refine(context, policy, candidate.health, target,
                             geometry, candidate.primary);
         if (candidate.flags & 8U) {
             if (candidate.alternate_first.flags & 2U)
-                scan_detail::refine(context, policy, candidate.health, request.target_player,
+                scan_detail::refine(context, policy, candidate.health,
                                     target, geometry, candidate.alternate_first);
             if ((candidate.flags & 0x10U) && (candidate.alternate_second.flags & 2U))
-                scan_detail::refine(context, policy, candidate.health, request.target_player,
+                scan_detail::refine(context, policy, candidate.health,
                                     target, geometry, candidate.alternate_second);
         }
     }

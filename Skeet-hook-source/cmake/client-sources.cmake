@@ -99,11 +99,10 @@ target_sources(skeet_core PRIVATE
   src/resolver_runtime/build.cpp
   src/resolver_runtime/lag_record.cpp
   src/anti_aim/config.cpp
-  src/anti_aim/builder.cpp
-  src/anti_aim/extra_settings.cpp
   src/anti_aim/state.cpp
   src/anti_aim/menu_dependencies.cpp
   src/anti_aim/yaw.cpp
+  src/anti_aim/hidden_angles.cpp
   src/anti_aim/jitter.cpp
   src/anti_aim/pitch.cpp
   src/engine/netvars.cpp

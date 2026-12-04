@@ -1,6 +1,7 @@
 #pragma once
 #include "skeet/core.hpp"
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 
@@ -46,6 +47,9 @@ struct LagRecordHeader {
 };
 static_assert(sizeof(LagRecordHeader) == 0x60);
 static_assert(offsetof(LagRecordHeader, simulation_tick) == 0x4C);
+inline Vector record_eye_angles(const LagRecordHeader& record) noexcept {
+    return {record.eye_pitch, std::bit_cast<float>(record.player_history_1ac), 0.0f};
+}
 struct LagRecordHypothesis {
     std::array<std::uint32_t, 2> state;
     std::array<std::byte, 8> padding;

@@ -190,8 +190,6 @@ void draw_owner_hud(CommandOwner& command, const OwnerHudBindings& bindings, ui:
     hud::draw_freestanding_indicator(queue, bindings.scripts, command.global, command.config,
                                      command.state, bindings.indicators, local,
                                      command.globals.input, cursor, bindings.layout);
-    hud::draw_lby_breaker_indicator(queue, bindings.scripts, command.extra, bindings.indicators,
-                                    local, command.globals.input, cursor, bindings.layout);
 }
 #undef AA_MEMBER
 #undef AA_FAST

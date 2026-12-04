@@ -1,5 +1,6 @@
 #include "skeet/client/command_owner_dispatch.hpp"
 #include "skeet/anti_aim/command_owner.hpp"
+#include "skeet/anti_aim/hidden_angles.hpp"
 #include "skeet/network/command_owner.hpp"
 #include "skeet/network/tick_shift_command_owner.hpp"
 #include "skeet/misc/command_owner.hpp"
@@ -295,8 +296,16 @@ void COMMAND_FAST inventory_process(NativeCommandPhaseReceiver* receiver, Comman
 
 void COMMAND_FAST anti_aim_process(NativeCommandPhaseReceiver* receiver, CommandFrame* frame,
                                    void* player, Command* command) { //4332D1C6
-    anti_aim::command_owner_phase4(source<anti_aim::CommandOwner>(receiver), *frame, player,
-                                   *command, send_packet(*frame));
+    auto& owner = source<anti_aim::CommandOwner>(receiver);
+    const bool angles_applied =
+        anti_aim::command_owner_phase4(owner, *frame, player, *command, send_packet(*frame));
+    // After the final yaw and before the tick-shift batch copies this command (phase 5).
+    if (player)
+        anti_aim::apply_hidden_angles(
+            anti_aim::hidden_angles(), command->angles,
+            *reinterpret_cast<const std::int32_t*>(static_cast<const std::byte*>(player) +
+                                                   owner.offsets.tick_base_3d10b94c),
+            command->movement.buttons, angles_applied && owner.global.defensive_flick.value);
 }
 
 void COMMAND_FAST tick_shift_generate(NativeCommandPhaseReceiver* receiver, CommandFrame* frame,

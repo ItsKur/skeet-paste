@@ -22,6 +22,8 @@ void register_global_config(ConfigRegistries& registries, GlobalConfig& config) 
     register_descriptor(registries.descriptors, config.pitch, 0x6D5F1172u, ConfigType::integer);
     register_descriptor(registries.descriptors, config.yaw, 0xF2D408F3u, ConfigType::integer);
     register_descriptor(registries.descriptors, config.body_yaw, 0x4D6D88C6u, ConfigType::integer);
+    initialize_boolean_config(registries.descriptors, config.defensive_flick,
+                              defensive_flick_config_hash);
 }
 void initialize_owner_config(ConfigRegistries& registries, Config& config) noexcept {
     auto& registry = registries.descriptors;
@@ -59,6 +61,7 @@ void initialize_fake_lag_settings(ConfigRegistries& registries,
     initialize_integer_config(registries.descriptors, settings.amount, 0x2A71D5FCu, 0);
     initialize_integer_config(registries.descriptors, settings.variance, 0xCA9768E6u, 0);
     initialize_integer_config(registries.descriptors, settings.limit, 0xF17FEF11u, 13);
+    initialize_boolean_config(registries.descriptors, settings.air_lag, air_lag_config_hash);
 }
 void initialize_other_global_settings(ConfigRegistries& registries,
                                       OtherGlobalSettings& settings) noexcept {

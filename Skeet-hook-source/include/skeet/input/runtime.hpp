@@ -16,6 +16,11 @@ struct EngineInterfaces {
     bool chat_active() const;
 };
 bool is_typing_key(std::uint32_t key) noexcept;
+// Screen rects (client coordinates) drawn by scripts over the menu, e.g. Neverlose script windows.
+// Mouse presses and wheel inside one are kept from the skeet windows and the game; each rect
+// expires shortly after it was last registered, so a script that stops drawing stops blocking.
+void block_script_mouse(std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
+bool script_mouse_blocked(std::int32_t x, std::int32_t y);
 
 class Runtime {
     std::int32_t standalone_disabled_ = 0;

@@ -323,7 +323,8 @@ void append_target_record_ticks(const client::CommandFrame& frame, void* target,
                 mask = 1;
             break;
         }
-        if (record.simulation_tick <= last) {
+        previous = origin;
+        if (!(record.flags & 0x100U) && record.simulation_tick <= last) {
             if (record.simulation_tick < first) {
                 if (age == 0 && raw_first <= record.simulation_tick)
                     extrapolate = true;
@@ -333,7 +334,8 @@ void append_target_record_ticks(const client::CommandFrame& frame, void* target,
                               lagcomp::record_geometry_valid(sample)))
                 mask |= 1U << (age & 31U);
         }
-        previous = origin;
+        if (record.flags & 0x200U)
+            break;
     }
     if (!mask) {
         if (bindings.rebuild_pose) {

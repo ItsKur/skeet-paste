@@ -3,7 +3,6 @@
 
 namespace skeet::anti_aim {
 struct GlobalConfig;
-struct AntiAimExtraSettings;
 }
 namespace skeet::esp {
 struct OtherEspSettings;
@@ -33,7 +32,6 @@ struct ConfigInitializerBindings {
     misc::PingSpikeConfig& ping_spike;
     anti_aim::GlobalConfig& anti_aim;
     BooleanConfig& target_mask; // descriptor43467974, hash347A4FA6
-    anti_aim::AntiAimExtraSettings& anti_aim_extra; // this hook's native AA extras
     misc::RestrictionTestConfig* restriction_tests = nullptr;
 };
 

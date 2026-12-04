@@ -201,6 +201,7 @@ bool Category::move(Point cursor) { // 0x4334C2C3
             row = next_row;
         }
         drag_origin = cursor;
+        menu_state(*this).category_layout_changed = true;
         tab.layout_categories();
         tab.reflow_categories();
     }
@@ -238,8 +239,11 @@ bool Category::change_size(Point cursor) { // 0x4341D248
             changed = true;
         }
     }
-    if (changed)
-        tab.resize(menu_state(*this).slider_metrics);
+    if (changed) {
+        auto& state = menu_state(*this);
+        state.category_layout_changed = true;
+        tab.resize(state.slider_metrics);
+    }
     return true;
 }
 bool Category::mouse(const InputMessage& message, Point cursor) { // 0x4333F951
@@ -254,7 +258,7 @@ bool Category::mouse(const InputMessage& message, Point cursor) { // 0x4333F951
         if (scroll.position)
             content.y = add(content.y, scroll.position);
     }
-    if (message.message == 0x202)
+    if (message.message == 0x202 || (message.message == 0x200 && !(message.parameter & 1u)))
         drag_state = 0;
     for (auto* child : input_order()) {
         if (child->enabled && child->visible && (!outside || child->input_priority() > 0) &&

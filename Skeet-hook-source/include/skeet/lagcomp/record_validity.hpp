@@ -3,6 +3,7 @@
 #include "skeet/resolver_runtime/build_validation.hpp"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace skeet::lagcomp {
 inline bool record_geometry_valid(const LagRecord& record) noexcept {
@@ -41,17 +42,26 @@ inline bool record_time_valid(const LagRecord& record, const HistoryTickTiming& 
     // up to almost one extra second of history near a second boundary.
     return sample >= clock - maximum && sample <= clock + timing.interval;
 }
+inline std::optional<std::int32_t> captured_rewind_tick(const LagRecord& record,
+                                                        std::int32_t requested, std::int32_t newest,
+                                                        const HistoryTickTiming& timing) noexcept {
+    const auto captured = record.header.simulation_tick;
+    if (captured == requested || record_time_valid(record, timing))
+        return captured;
+    // A forward request can still rewind to the newest sample when it is stale.
+    if (captured == newest && requested > newest && captured < history_tick_window(timing).first)
+        return requested;
+    return std::nullopt;
+}
 inline bool record_precedes_discontinuity(const RecordRing& history, std::int32_t tick) noexcept {
     if (history.count > history.records.size())
         return true;
     for (std::uint32_t age = 1; age < history.count; ++age) {
         const auto& newer = history.at(age - 1).header;
         const auto& older = history.at(age).header;
-        if (newer.simulation_tick <= older.simulation_tick)
-            return true;
         if (tick >= newer.simulation_tick)
             break;
-        if (newer.flags & 0x200u)
+        if (newer.simulation_tick < older.simulation_tick || (newer.flags & 0x200u))
             return true;
         float squared = 0.0f;
         for (unsigned axis = 0; axis < 3; ++axis) {

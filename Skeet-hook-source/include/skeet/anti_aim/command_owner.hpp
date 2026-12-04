@@ -1,16 +1,9 @@
 #pragma once
 #include "skeet/anti_aim/runtime.hpp"
-#include "skeet/anti_aim/extra_settings.hpp"
 #include "skeet/client/command_frame.hpp"
 
-namespace skeet {
-struct MovementCommandOwner;
-}
 namespace skeet::client {
 class TargetRefreshRuntimeOwner;
-}
-namespace skeet::events {
-struct EventRegistry;
 }
 namespace skeet::anti_aim {
 struct CommandOwnerPhase2Bindings {
@@ -84,18 +77,6 @@ struct CommandOwnerGlobals {
     const std::uint8_t& pending_angles_active; //43468D7C
     const std::array<animation::AnimationAngleSample, 2>& pending_angles; //434759DC,E8
 };
-// Native defensive snap / LC breaker reads (decoded netvar offsets).
-struct CommandOwnerDefensiveBindings {
-    std::uint32_t next_attack;         // m_flNextAttack
-    std::uint32_t next_primary_attack; // m_flNextPrimaryAttack
-    std::uint32_t ping;                // CPlayerResource::m_iPing
-    void** const& player_resource;     //43468FF0
-    std::uint32_t view_offset;         // m_vecViewOffset
-    std::uint32_t health;              // m_iHealth
-    std::uint32_t item_definition;     // m_iItemDefinitionIndex
-    std::uint32_t warmup;              // CCSGameRulesProxy::m_bWarmupPeriod
-    events::EventRegistry& events;     // bullet_impact listener (anti-bruteforce)
-};
 // Concrete owner data consumed by the CreateMove master's native registration
 // list. The phase bindings retain actual engine boundaries and live model/state
 // views; player/frame/command/global reads below are refreshed at each dispatch.
@@ -116,16 +97,11 @@ struct CommandOwner {
     void* const& engine_client;
     void* const& engine_trace;
     void* const& entity_list;
-    const OtherGlobalSettings& other;
-    const AntiAimExtraSettings& extra; // this hook's native AA extras
-    CommandOwnerDefensiveBindings defensive;
-    // Live movement owner (434759B0) for the quick-peek state; may be null.
-    MovementCommandOwner* const& movement_owner;
 };
 AngleFrame capture_angle_frame(const client::CommandFrame&) noexcept;
 void command_owner_phase2(CommandOwner&, void* player, void* weapon, client::Command&,
                           const std::array<float, 3>& incoming_angles, std::uint8_t& send_packet);
-void command_owner_phase4(CommandOwner&, client::CommandFrame&, void* player, client::Command&,
+bool command_owner_phase4(CommandOwner&, client::CommandFrame&, void* player, client::Command&,
                           std::uint8_t& send_packet);
 void command_owner_phase6(CommandOwner&, client::CommandFrame&, void* player, client::Command&,
                           std::uint8_t& send_packet);

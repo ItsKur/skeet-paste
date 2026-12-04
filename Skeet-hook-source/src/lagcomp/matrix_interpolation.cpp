@@ -74,6 +74,9 @@ float interpolate_history_record(LagRecord& destination, const LagRecord& newer,
                                  const LagRecord& older, float requested_time, float interval,
                                  const HistoryMatrixScratch& incoming, std::uint32_t& output_flags,
                                  const RotationMath& math, bool use_captured_endpoint_pose) {
+    // Keep the captured pose and source identity when the request lands on its exact tick.
+    if (requested_time == float(newer.header.simulation_tick) * interval)
+        return 1.0f;
     Vector angles;
     const float fraction = interpolate_history_fields(destination, newer, older, requested_time,
                                                       interval, math, &angles);

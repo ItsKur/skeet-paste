@@ -1,4 +1,5 @@
 #include "skeet/network/incoming_update.hpp"
+#include "skeet/anti_aim/hidden_angles.hpp"
 #include "skeet/network/active_sound_retention.hpp"
 #include "skeet/misc/ping_spike_channel.hpp"
 #include "skeet/engine/interface_call.hpp"
@@ -116,6 +117,9 @@ void process_incoming_update(void* object, IncomingUpdateGlobals& g,
     const auto* metadata = static_cast<const engine::VtableHookMetadata*>(table[-2]);
     reinterpret_cast<engine::MemberFunction<void>>(metadata->original_table[6])(object);
     g.interpolation = misc::query_channel_interpolation(g.engine_client, b.latency);
+    if (player) // networked value, after the original packet handler (NL 0x4144D393)
+        anti_aim::note_networked_tick_base(anti_aim::hidden_angles(),
+                                           field<std::int32_t>(player, b.tick_base_3d10b94c));
     if (!changed && player) {
         const auto clock = *g.update_clock;
         if (clock == *g.sequence)

@@ -19,6 +19,24 @@ Vector interpolated_angles(float first, float second, float fraction, const Rota
     return history_quaternion_angles(
         slerp_history_quaternion(a, align_history_quaternion(a, b), fraction, math), math);
 }
+bool history_angle_flick(const Vector& previous, const Vector& current) noexcept {
+    const auto pitch_delta = double(current[0]) - previous[0];
+    const auto yaw_delta = double(current[1]) - previous[1];
+    return (std::isfinite(pitch_delta) && std::fabs(std::remainder(pitch_delta, 360.0)) >= 45.0) ||
+           (std::isfinite(yaw_delta) && std::fabs(std::remainder(yaw_delta, 360.0)) >= 60.0);
+}
+}
+Vector history_replay_angles(const RecordRing& history, std::int32_t first_tick,
+                             const Vector& received_angles) noexcept {
+    if (!history.count)
+        return received_angles;
+    const auto& previous = history.at(0).header;
+    const auto angles = record_eye_angles(previous);
+    if (previous.simulation_tick == first_tick && (previous.flags & 0x304u) == 4u &&
+        std::isfinite(angles[0]) && std::isfinite(angles[1]) &&
+        history_angle_flick(angles, received_angles))
+        return angles;
+    return received_angles;
 }
 Quaternion history_angle_quaternion(const Vector& angles, const RotationMath& math) {
     const float yaw = (angles[1] * radians) * 0.5f;
@@ -98,11 +116,11 @@ const LagRecord* history_interpolation_source(const RecordRing& ring, std::uint3
                                               std::int32_t planned_ticks,
                                               const HistoryTickWindow& window) noexcept {
     if (requested_tick != selected.header.simulation_tick || planned_ticks ||
-        requested_tick <= window.last || window.last < window.corrected ||
-        ordinal + 1u >= ring.count)
+        (selected.header.flags & 0x200u) || requested_tick <= window.last ||
+        window.last < window.corrected || ordinal + 1u >= ring.count)
         return nullptr;
     const auto& older = ring.at(ordinal + 1u);
-    if (older.header.simulation_tick >= window.last)
+    if ((older.header.flags & 0x100u) || older.header.simulation_tick >= window.last)
         return nullptr;
     const auto& a = selected.header.origin;
     const auto& b = older.header.origin;

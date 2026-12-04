@@ -4,8 +4,55 @@
 #include "skeet/rage/shot_feedback.hpp"
 #include "skeet/misc/logs.hpp"
 #include <bit>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
 
 namespace skeet::rage {
+namespace {
+float wrapped(float angle) noexcept {
+    angle = std::fmod(angle, 360.0f);
+    return angle > 180.0f ? angle - 360.0f : angle < -180.0f ? angle + 360.0f : angle;
+}
+// One line per resolved shot in <game dir>/skeet-shots.log: outcome, why, what the
+// resolver chose and the target's animation state on the record we shot at.
+void write_shot_file(const ShotRecordView& shot, const char* outcome, const char* reason,
+                     std::int32_t group, std::int32_t damage) {
+    static bool session_started = false;
+    std::FILE* file = std::fopen("skeet-shots.log", "a");
+    if (!file)
+        return;
+    if (!session_started) {
+        session_started = true;
+        std::fprintf(file, "SESSION start=%lld\n", static_cast<long long>(std::time(nullptr)));
+    }
+    const auto event = shot.script_shot();
+    const auto& record = shot.record.state.record;
+    const auto& h = record.header;
+    const auto layer = [&](std::size_t i, std::size_t word) {
+        return std::bit_cast<float>(record.animation.layers[i].words[word]);
+    };
+    const float eye_yaw = std::bit_cast<float>(h.player_history_1ac);
+    const float desync = wrapped(eye_yaw - h.animation_yaw);
+    const float speed = std::sqrt(h.velocity[0] * h.velocity[0] + h.velocity[1] * h.velocity[1]);
+    // Layer words from engine +0x14: order, sequence, prev_cycle, weight, weight_rate, rate, cycle.
+    std::fprintf(file,
+        "%s id=%d target=%d reason=%s aim_group=%d hit_group=%d damage=%d hc=%.0f "
+        "resolver=%u/%u/%u record_tick=%d shot_tick=%d flags=0x%X "
+        "eye_pitch=%.1f eye_yaw=%.1f anim_yaw=%.1f desync=%.1f extended=%u body_yaw_pose=%.1f "
+        "speed=%.0f duck=%.2f onground=%u "
+        "l3=%.3f/%.3f l6=%.3f/%.5f/%.3f l12=%.3f\n",
+        outcome, event.id, event.target, reason, event.hitgroup, group, damage,
+        event.hit_chance * 100.0f, unsigned(h.resolver_index), unsigned(h.resolver_mode),
+        unsigned(h.resolver_state), h.simulation_tick, event.tick, h.flags, h.eye_pitch, eye_yaw,
+        h.animation_yaw, desync, unsigned(std::fabs(desync) > 60.0f),
+        record.animation.pose_parameters[11] * 120.0f - 60.0f, speed, h.duck_amount,
+        unsigned(h.player_flags & 1U), layer(3, 3), layer(3, 6), layer(6, 3), layer(6, 5),
+        layer(6, 6), layer(12, 3));
+    std::fclose(file);
+}
+} // namespace
+
 void log_shot_fire(const ShotLogSettings& settings, misc::NormalLog& output,
                    const client::CommandFrame& frame, const client::Command& command,
                    const TargetCandidate& candidate, const AcquisitionEvaluation& evaluation,
@@ -60,6 +107,12 @@ void log_shot_fire(const ShotLogSettings& settings, misc::NormalLog& output,
 void log_shot_result(const ShotLogSettings& settings, misc::NormalLog& output,
                      const ShotRecordView& shot, bool hit, std::uint32_t reason,
                      std::int32_t target, std::int32_t group, std::int32_t damage) {
+    {
+        constexpr const char* why[]{"resolver-or-pose", "spread-or-obstruction", "prediction-error",
+                                    "death", "target-state-changed", "unconfirmed"};
+        write_shot_file(shot, hit ? "HIT" : reason == 5 ? "UNCONFIRMED" : "MISS",
+                        hit ? "-" : why[reason <= 5 ? reason : 0], group, damage);
+    }
     const auto event = shot.script_shot();
     if (!settings.detailed.value) {
         if (hit)

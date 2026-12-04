@@ -5,7 +5,6 @@
 #include "skeet/anti_aim/pitch.hpp"
 #include "skeet/anti_aim/body_yaw.hpp"
 #include "skeet/anti_aim/edge.hpp"
-#include "skeet/anti_aim/builder.hpp"
 #include <limits>
 
 namespace skeet::anti_aim {
@@ -33,18 +32,6 @@ struct AnglePlayer {
     AnimationYawInput animation;
     float feet_yaw_80;
 };
-// Feature overrides resolved before the stage (on-use, anti-backstab, manual yaw,
-// defensive snap, safe head). Applied inside the stage so jitter/body still run.
-struct AngleOverride {
-    bool yaw = false;
-    float yaw_value = 0.0f; // absolute command yaw
-    bool skip_modifier = false, static_body = false;
-    bool over_edge = false; // yaw override still wins while edge yaw is solving
-    bool pitch = false;
-    float pitch_value = 0.0f;
-    bool body = false;
-    float body_value = 0.0f;
-};
 template <class Body> struct AngleStageBindingsFor {
     ProximityEngine& proximity;
     EdgeEngine& edge;
@@ -56,19 +43,13 @@ template <class Body> struct AngleStageBindingsFor {
     std::uint8_t* trace_flag;
     std::int32_t last_body_command, shot_command, last_sent_command;
     bool shot_correction;
-    bool inverter = false;
-    std::int32_t jitter_ways = 3;
-    const BuilderExtras* extras = nullptr;
-    const AngleOverride* override = nullptr;
 };
 using AngleStageBindings = AngleStageBindingsFor<BodyYawFreestandingBindings>;
 using LiveAngleStageBindings = AngleStageBindingsFor<LiveBodyYawFreestandingBindings>;
 // Complete main angle stage4332D3D2..4332EF25, after targetrefresh. It calls
 // concrete action/pitch/edge/freestanding/yaw/jitter/body solvers in nativeorder.
 // The separate eligibility/cycle prefix runs before this stage.
-// Returns true only when the full angle path ran (false on shot/use/aimbot-
-// modified ticks and the cached-yaw path, where command angles must be kept).
-bool process_angle_stage(const GlobalConfig&, const Config&, const AngleParameters&,
+void process_angle_stage(const GlobalConfig&, const Config&, const AngleParameters&,
                          AngleStageState&, AngleFrame&, const AnglePlayer&, ActionGateGlobals&,
                          client::Command&, std::uint8_t& send_packet, const AngleStageBindings&);
 bool process_angle_stage(const GlobalConfig&, const Config&, const AngleParameters&,

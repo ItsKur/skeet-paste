@@ -38,24 +38,9 @@ struct RestoredSettings {
 void restore_saved_layout(ui::RootMenu& menu, const std::array<std::int32_t, 21>& values) {
     if (values[0] != 9)
         return;
-    const auto targets = menu.layout_targets();
-    constexpr std::array<std::size_t, 15> indices{3,  5,  4,  6,  7,  8,  9, 10,
-                                                  11, 12, 13, 14, 15, 19, 20};
-    for (std::size_t index = 0; index < indices.size(); ++index) {
-        const auto packed = std::bit_cast<std::uint32_t>(values[indices[index]]);
-        auto& category = *targets.categories[index + 2];
-        category.column = std::bit_cast<std::int8_t>(std::uint8_t(packed));
-        category.column_span = std::bit_cast<std::int8_t>(std::uint8_t(packed >> 8));
-        category.row = std::bit_cast<std::int8_t>(std::uint8_t(packed >> 16));
-        category.row_span = std::bit_cast<std::int8_t>(std::uint8_t(packed >> 24));
-    }
-    // Same ordinary43342FF1 category layout/reflow/resize consumer. The two
-    // player-only built-in defaults are not persisted by433EEC8B.
-    for (auto* tab : menu.window().tabs) {
-        tab->layout_categories();
-        tab->reflow_categories();
+    ui::restore_menu_layout(menu.layout_targets(), values);
+    for (auto* tab : menu.window().tabs)
         tab->resize(menu.window().input.slider_metrics);
-    }
 }
 }
 void capture_startup_configuration_baseline(ClientRuntimeStorage& storage) {

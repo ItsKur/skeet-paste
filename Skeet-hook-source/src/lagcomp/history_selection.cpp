@@ -58,7 +58,8 @@ bool select_target_history_record(client::CommandFrame& frame, void* player,
             float(requested_tick) * entity.interval,
             entity.interval, bindings.matrix_scratch, output_flags, bindings.rotation,
             bindings.use_captured_endpoint_pose());
-        effective_tick = window.last;
+        if (output_flags & 0x10u)
+            effective_tick = window.last;
     }
     const bool had_alternatives = (choice.source->header.flags & 0x80u) != 0;
     if ((options & 1u) && !choice.ordinal && owner.history.count > 1) {

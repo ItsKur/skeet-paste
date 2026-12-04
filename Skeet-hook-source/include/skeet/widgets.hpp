@@ -28,6 +28,7 @@ struct MenuInput {
     std::uint32_t button_flags = 0; // Native window +0x38: mouse buttons, Shift and Ctrl.
     float scale = 1.0f;
     SliderMetrics slider_metrics{};
+    bool category_layout_changed = false;
     // Category dragging and window resizing read the same native byte.
     std::uint8_t& lock_category_layout = window_event_state().window_size_locked;
 };

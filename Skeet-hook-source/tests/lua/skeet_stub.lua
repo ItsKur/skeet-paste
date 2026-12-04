@@ -20,7 +20,7 @@ stub.command_type = ffi.typeof([[struct { int chokedcommands,command_number;
   uint32_t in_weapon2:1;uint32_t in_bullrush:1;uint32_t in_grenade1:1;uint32_t in_grenade2:1;
   uint32_t in_attack3:1;uint32_t in_unused:6; }; }; int weaponselect,weaponsubtype;
   float move_yaw; bool no_choke; bool quick_stop; bool allow_shift_tickbase;
-  bool discharge_pending; }*]])
+  bool discharge_pending; float hidden_pitch, hidden_yaw; bool override_hidden_pitch, override_hidden_yaw; }*]])
 
 stub.events = {}
 stub.values = {}

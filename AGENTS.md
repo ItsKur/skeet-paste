@@ -1,20 +1,41 @@
-# Agent instructions
+# Repository Guidelines
 
-Portable entry point for non-Claude agents (Codex, Hermes, …). **`CLAUDE.md` is the canonical
-bootstrap** — read it first, then `docs/INDEX.md`. Nothing here is Claude-specific; there is one set
-of project knowledge and this file only tells you how to reach it.
+This project is entirely community-driven and has no Valve involvement. It targets legacy CS:GO (Counter-Strike: Global Offensive) for private hack-versus-hack (HvH) sessions where Valve Anti-Cheat (VAC) is disabled and every player explicitly opts in to HvH play.
 
-Skills are plain Markdown at `.claude/skills/<name>/SKILL.md`, listed with their trigger conditions
-in `docs/INDEX.md`. Claude Code loads one automatically when the task matches its `description`;
-every other agent must `cat` the file itself when the trigger applies — the content is identical and
-needs no Claude features. Some skills keep extra detail in a sibling file (e.g.
-`.claude/skills/issue-tracker/reference.md`); read it only when the SKILL.md says to.
+## Project structure
 
-Resuming or handing over: `docs/session/ACTIVE.md`, plus the referenced GitHub issues. A handover is
-written for an agent that will not repeat the investigation — decisions, source locations, open
-questions and acceptance criteria, not reasoning.
+`Skeet-hook-source/` builds the Windows x86 C++ DLL. Keep implementations in `src/<area>/` and matching headers in `include/skeet/<area>/`. Runtime Lua scripts live in `lua/`, with offline tests in `tests/lua/`. The C# launcher, its PNG assets, and its test fixture live in `CSGO Launcher/`. Use `configs/` for configuration conversion and root-level `tools/` for repository utilities.
 
-Shell differences are the only real compatibility gap: commands in `docs/` are PowerShell
-(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 ...`) because script execution
-is disabled by policy on this machine. POSIX-shell agents must keep that wrapper. Python helpers
-(`tools/env-check.py`, `tools/disasm.py`) run the same from any shell.
+## Build and local development
+
+From the repository root, run `python tools/env-check.py` to locate CMake, Ninja, and the i686 LLVM-MinGW toolchain. Set `SKEET_LLVM_MINGW_ROOT` to the reported toolchain directory. Build the DLL in PowerShell:
+
+```powershell
+cd Skeet-hook-source
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Pass `-CMake` and `-Ninja` with the reported executable paths if those tools are outside PATH. Reuse the incremental `build/native-core-x86/` directory. For a local run, check the `dll=` setting in `CSGO Launcher/loader.ini` before starting `CSGOLauncher.exe`.
+
+## Coding style
+
+Follow the C++20 rules in `Skeet-hook-source/.clang-format`: use four spaces, attached braces, and a 100-column limit. Preserve include order. Match nearby snake_case filenames such as `menu_persistence_test.cpp`. Run `python tools/format.py --check` from the DLL source directory.
+
+## Testing
+
+C++ regression tests use assertions. Name them `tests/<name>_test.cpp` and register them in `cmake/port-tests.cmake`. Rebuild the affected target before running it. For example, from `Skeet-hook-source/` with port tests enabled:
+
+```powershell
+cmake --build build/native-core-x86 --target skeet_menu_persistence_tests
+ctest --test-dir build/native-core-x86 -R '^skeet_menu_persistence_tests$' --output-on-failure
+```
+
+For launcher changes, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test` from `CSGO Launcher/`.
+
+## Commits and pull requests
+
+Use short imperative commit subjects such as "Revise README with new project details." Follow the PR template in `.github/`: explain what changed and why, link the issue, and report build, test, and relevant in-game results. Identify untested behavior. Keep personal paths, usernames, and configs out of the diff.
+
+## Agent workflow
+
+Read `CLAUDE.md`, then `docs/INDEX.md`, and load the skill matching the task. When resuming work, consult `docs/session/ACTIVE.md` and its linked issues.

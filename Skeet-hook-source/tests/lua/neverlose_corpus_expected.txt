@@ -1,0 +1,36 @@
+# Reference libraries (Neverlose-Blue-cheat-reconstructed runtime/libraries/open_source) that cannot load
+# offline. Used by: python tools/neverlose_corpus.py <dir> --expect <this file>
+# Everything not listed must load and survive one fire of each host event it registers.
+animating  # offline: no signature scan in client.dll
+avatar  # offline: no signature scan in client.dll
+beams  # offline: no interface engine.dll/VModelInfoClient004
+better_avatars  # offline: no signature scan in client.dll
+clipboard  # offline: no interface vgui2.dll/VGUI_System010
+csgo_weapons  # offline: no signature scan in client.dll
+debugoverlay  # offline: no interface client.dll/VClientEntityList003
+easy_hook  # offline: no signature scan in GameOverlayRenderer.dll
+effects  # offline: no interface client.dll/IEffects001
+ent_c  # offline: no signature scan in client.dll
+events  # offline: no signature scan in client.dll
+events_extended  # offline: no signature scan in GameOverlayRenderer.dll
+file  # offline: no interface filesystem_stdio.dll/VBaseFileSystem011
+file_lib  # via file_system.lua: offline: no interface filesystem_stdio.dll/VBaseFileSystem011
+file_system  # offline: no interface filesystem_stdio.dll/VBaseFileSystem011
+files  # offline: no interface filesystem_stdio.dll/VBaseFileSystem011
+http  # offline: no signature scan in steam_api.dll
+http_lib  # offline: no signature scan in client.dll
+images  # offline: no signature scan in client.dll
+lagrecord  # offline: no signature scan in engine.dll
+memory  # offline: no signature scan in gameoverlayrenderer.dll
+menulib  # offline: no interface vgui2.dll/VGUI_System010
+mtools  # offline: no interface client.dll/IEffects001
+navfile  # via file.lua: offline: no interface filesystem_stdio.dll/VBaseFileSystem011
+rich_presence  # offline: no signature scan in client.dll
+shared_library  # invalid Lua in the library itself (lib.draw:x = function)
+smoothy  # offline: no interface engine.dll/VEngineClient014
+steam_network  # offline: no steamnetworkingsockets.dll
+stockings_surface  # offline: no interface localize.dll/Localize_001
+surface  # offline: no interface localize.dll/Localize_001
+surface_lib  # offline: no interface localize.dll/Localize_001
+voice_listener  # offline: no interface engine.dll/VEngineClient014
+websockets  # offline: no signature scan in steam_api.dll

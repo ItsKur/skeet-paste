@@ -53,11 +53,11 @@ void update_history_yaw_side(client::PlayerState& owner, bool enemy, std::uint32
     const float second_distance = normalized_distance(current - owner_float(state, 0x60));
     // Prologue:4346FF70=15,43472C88=165,4346EEB0=20,4347222C=-20.
     if (first_distance < 15.0f) {
-        state.flags |= 4u;
+        state.flags |= client::resolver_yaw_side_flag;
         return;
     }
     if (second_distance < 15.0f) {
-        state.flags &= ~4u;
+        state.flags &= ~client::resolver_yaw_side_flag;
         return;
     }
 
@@ -74,10 +74,10 @@ void update_history_yaw_side(client::PlayerState& owner, bool enemy, std::uint32
     //4340EAA1..EAAA simplifies to XOR4, including when it was already set.
     // Unordered COMISS takes the following bounded-angle arm instead.
     if (absolute(delta) > 165.0f)
-        state.flags ^= 4u;
+        state.flags ^= client::resolver_yaw_side_flag;
     else if (delta > 20.0f)
-        state.flags |= 4u;
+        state.flags |= client::resolver_yaw_side_flag;
     else if (delta < -20.0f)
-        state.flags &= ~4u;
+        state.flags &= ~client::resolver_yaw_side_flag;
 }
 } // namespace skeet::lagcomp

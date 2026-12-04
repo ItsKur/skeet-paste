@@ -95,8 +95,10 @@ void MenuWindow::refresh_viewport() {
         update_viewport({bounds.right - bounds.left, bounds.bottom - bounds.top});
 }
 void MenuWindow::finish_resize() {
-    const bool changed = (input.mouse_flags & 8u) && (geometry.size.x != resize_start_size.x ||
-                                                      geometry.size.y != resize_start_size.y);
+    const bool changed = input.category_layout_changed ||
+                         ((input.mouse_flags & 8u) && (geometry.size.x != resize_start_size.x ||
+                                                       geometry.size.y != resize_start_size.y));
+    input.category_layout_changed = false;
     input.mouse_flags &= ~12u;
     button_flags &= ~1u;
     if (changed && resize_finished.save)

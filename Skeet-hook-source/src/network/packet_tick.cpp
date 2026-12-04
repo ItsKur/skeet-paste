@@ -15,7 +15,7 @@ void schedule_fake_lag(FakeLagState& state, const FakeLagTriggerFrame& frame,
             anti_aim::refresh_yaw_target(target, refresh);
             apply_fake_lag_triggers(state, frame, target, environment, flags, collision_result);
         }
-        apply_fake_lag_send_gate(state, frame.packet, flags, send_packet);
+        apply_fake_lag_send_gate(state, frame.packet, flags, send_packet, activation.air_lag_active);
     }
     finish_fake_lag_tick(state, frame.packet, target.handle,
                          std::bit_cast<std::int32_t>(target.fields_18[0]));

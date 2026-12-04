@@ -26,8 +26,11 @@ local floor=math.floor
 local PREVIOUS,NEXT,TIME,FUNCTION,ARGUMENTS=1,2,3,4,5
 local DEFER_FUNCTION,DEFER_ARGUMENTS=1,2
 local vtable_type=typeof('void***')
-local command_type=typeof('struct { int chokedcommands,command_number;float pitch,yaw,roll,forwardmove,sidemove;bool allow_send_packet;bool force_defensive;union { uint32_t buttons;struct {uint32_t in_attack:1;uint32_t in_jump:1;uint32_t in_duck:1;uint32_t in_forward:1;uint32_t in_back:1;uint32_t in_use:1;uint32_t in_cancel:1;uint32_t in_left:1;uint32_t in_right:1;uint32_t in_moveleft:1;uint32_t in_moveright:1;uint32_t in_attack2:1;uint32_t in_run:1;uint32_t in_reload:1;uint32_t in_alt1:1;uint32_t in_alt2:1;uint32_t in_score:1;uint32_t in_speed:1;uint32_t in_walk:1;uint32_t in_zoom:1;uint32_t in_weapon1:1;uint32_t in_weapon2:1;uint32_t in_bullrush:1;uint32_t in_grenade1:1;uint32_t in_grenade2:1;uint32_t in_attack3:1;uint32_t in_unused:6;};};int weaponselect,weaponsubtype;float move_yaw;bool no_choke;bool quick_stop;bool allow_shift_tickbase;bool discharge_pending;}*')
+local command_type=typeof('struct { int chokedcommands,command_number;float pitch,yaw,roll,forwardmove,sidemove;bool allow_send_packet;bool force_defensive;union { uint32_t buttons;struct {uint32_t in_attack:1;uint32_t in_jump:1;uint32_t in_duck:1;uint32_t in_forward:1;uint32_t in_back:1;uint32_t in_use:1;uint32_t in_cancel:1;uint32_t in_left:1;uint32_t in_right:1;uint32_t in_moveleft:1;uint32_t in_moveright:1;uint32_t in_attack2:1;uint32_t in_run:1;uint32_t in_reload:1;uint32_t in_alt1:1;uint32_t in_alt2:1;uint32_t in_score:1;uint32_t in_speed:1;uint32_t in_walk:1;uint32_t in_zoom:1;uint32_t in_weapon1:1;uint32_t in_weapon2:1;uint32_t in_bullrush:1;uint32_t in_grenade1:1;uint32_t in_grenade2:1;uint32_t in_attack3:1;uint32_t in_unused:6;};};int weaponselect,weaponsubtype;float move_yaw;bool no_choke;bool quick_stop;bool allow_shift_tickbase;bool discharge_pending;float hidden_pitch,hidden_yaw;bool override_hidden_pitch,override_hidden_yaw;}*')
 local environment_metatable={__index=_G}
+)lua"
+#include "neverlose_compat.inc"
+R"lua(
 local deferred,temporary_deferred,scheduled={},{},{}
 local player_values={
     ['override prefer body aim']={[0]='-','Off','On','Force'},
@@ -149,7 +152,15 @@ local function execute(loader,name,source)
     if not succeeded then return error(result) end
     return succeeded,result
 end
-local function require_module(name)return execute(require,name,nil)end
+local function require_neverlose(name,_,environment)
+    require("neverlose").configure(environment)
+    local path = assert(package.searchpath(name, package.path, "/", "/"))
+    return assert(loadfile(path, "t", environment))(name)
+end
+local function require_module(name)
+    local loader = name:sub(1,18) == "neverlose_scripts/" and require_neverlose or require
+    return execute(loader,name,nil)
+end
 local function execute_source(name,source,environment)
     assert(name~=nil);assert(source~=nil)
     local chunk,message=load(source,name,'bt',environment)

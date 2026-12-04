@@ -1,5 +1,6 @@
 #pragma once
 #include "skeet/lagcomp/rebuild_usage.hpp"
+#include "skeet/lagcomp/resolver_detection.hpp"
 #include "skeet/engine/jobs.hpp"
 #include "skeet/esp/player_geometry.hpp"
 #include "skeet/lagcomp/history.hpp"
@@ -17,6 +18,9 @@ struct PlayerResolverSlot {
     std::array<std::byte, 0x23> other;
 };
 static_assert(sizeof(PlayerResolverSlot) == 0x24);
+
+inline constexpr std::uint32_t resolver_yaw_side_flag = 1u << 2;
+inline constexpr std::uint32_t inline_feedback_active = 1u << 6;
 
 // The original 0x1700-byte owner returned by 433B8A2B. Unknown intervals are
 // retained verbatim; proven shared members have one physical home.
@@ -108,6 +112,7 @@ struct PlayerState {
         return age < history.count ? rebuilt_animation_by_slot[(history.first + age) & 31u]
                                    : lagcomp::AnimationRebuildUsage{};
     }
+    lagcomp::ResolverDetectionState resolver_detection{};
     resolver_runtime::JitterTracking jitter;
     resolver_runtime::EnvironmentOwner environment() const noexcept;
     void environment(const resolver_runtime::EnvironmentOwner&) noexcept;

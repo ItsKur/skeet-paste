@@ -38,6 +38,8 @@ public:
         initialize_integer_config(registries.descriptors, settings.amount, 0x2A71D5FCu, 0);
         initialize_integer_config(registries.descriptors, settings.variance, 0xCA9768E6u, 0);
         initialize_integer_config(registries.descriptors, settings.limit, 0xF17FEF11u, 13);
+        initialize_boolean_config(registries.descriptors, settings.air_lag,
+                                  anti_aim::air_lag_config_hash);
         initialize_packet_command_state(command.state);
     }
 };

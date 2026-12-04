@@ -99,19 +99,27 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
                 continue;
             }
         }
-        if (bindings.extrapolation.validate_record) {
-            const lagcomp::HistoryTickTiming timing{
-                bindings.history.current_time, field<float>(&frame, 0x198),
-                bindings.history.interpolation, bindings.interval,
-                bindings.history.maximum_unlag_ms, std::bit_cast<std::int32_t>(frame.field_d4),
-                std::bit_cast<std::int32_t>(frame.field_18c)};
-            if (!lagcomp::record_time_valid(slot.record, timing) ||
-                !lagcomp::record_geometry_valid(slot.record) ||
-                lagcomp::record_precedes_discontinuity(
-                    bindings.players.get(candidate.entity_index)->history,
-                    slot.record.header.simulation_tick))
+        const lagcomp::HistoryTickTiming timing{bindings.history.current_time,
+                                               field<float>(&frame, 0x198),
+                                               bindings.history.interpolation,
+                                               bindings.interval,
+                                               bindings.history.maximum_unlag_ms,
+                                               std::bit_cast<std::int32_t>(frame.field_d4),
+                                               std::bit_cast<std::int32_t>(frame.field_18c)};
+        const auto simulation_tick = slot.record.header.simulation_tick;
+        if (usable && slot.source_record && slot.requested_tick != simulation_tick) {
+            const auto tick =
+                lagcomp::captured_rewind_tick(slot.record, slot.requested_tick,
+                                             cached.history.at(0).header.simulation_tick, timing);
+            if (!tick)
                 continue;
+            slot.requested_tick = *tick;
         }
+        if (bindings.extrapolation.validate_record &&
+            (!lagcomp::record_time_valid(slot.record, timing) ||
+             !lagcomp::record_geometry_valid(slot.record) ||
+             lagcomp::record_precedes_discontinuity(cached.history, simulation_tick)))
+            continue;
         slot.extrapolated = slot.extrapolation_ticks > 0;
         auto scan = slot.settings.scan_policy();
         TargetRecordPolicy policy{{scan.hitboxes, slot.record.header.flags, 0, scan.prefer_body},

@@ -24,18 +24,6 @@ void draw_freestanding_indicator(ui::RenderQueue& queue, script::Bridge& scripts
         return;
     esp::draw_indicator(scripts, queue, cursor, "FS", 0xC8FFFFFFu, layout, -1, -1.0f);
 }
-void draw_lby_breaker_indicator(ui::RenderQueue& queue, script::Bridge& scripts,
-                                const anti_aim::AntiAimExtraSettings& extra,
-                                const IntegerConfig& feature_indicators,
-                                const esp::RuntimePlayer& local, InputBitmap input,
-                                std::int32_t& cursor, const esp::IndicatorLayout& layout) {
-    if (local.life_state != 0 || !(std::uint32_t(feature_indicators.value) & 32) ||
-        !extra.lby_breaker.value || !hotkey_active(extra.lby_breaker_key.value.binding, input))
-        return;
-    esp::draw_indicator(scripts, queue, cursor, "LBY", 0xC8FFFFFFu, layout, -1, -1.0f);
-    if (hotkey_active(extra.lby_inverter_key.value.binding, input))
-        esp::draw_indicator(scripts, queue, cursor, "INVERT", 0xC8FFFFFFu, layout, -1, -1.0f);
-}
 void draw_ping_indicator(ui::RenderQueue& queue, script::Bridge& scripts,
                          const IntegerConfig& feature_indicators, const esp::RuntimePlayer& local,
                          const misc::PingSpikeRuntime& ping, std::int32_t& cursor,

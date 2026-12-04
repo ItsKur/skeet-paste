@@ -1,6 +1,5 @@
 #include "skeet/anti_aim/jitter.hpp"
 #include <bit>
-#include <algorithm>
 #include <immintrin.h>
 
 namespace skeet::anti_aim {
@@ -44,14 +43,6 @@ void apply_yaw_jitter(float& yaw, std::int32_t yaw_mode, const JitterSettings& s
         delta = settings.skitter[phase % 12u] * _mm_cvtss_f32(amplitude);
         break;
     }
-    case 5: {
-        const auto ways = std::uint32_t(std::clamp(settings.ways, 2, 8));
-        delta = scalar(settings.offset) * (float(phase % ways) / float(ways - 1) - 0.5f);
-        break;
-    }
-    case 6:
-        delta = scalar(settings.offset) * (float(phase % 5u) / 4.0f - 0.5f);
-        break;
     default:
         break;
     }

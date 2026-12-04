@@ -1,6 +1,7 @@
 #include "skeet/config_storage/settings_owner.hpp"
 #include "skeet/config_storage/settings_persistence.hpp"
 #include "skeet/input/runtime.hpp"
+#include "skeet/menu/root_menu.hpp"
 #include "skeet/menu/startup_registry.hpp"
 #include <array>
 #include <cstdio>
@@ -108,6 +109,40 @@ void runtime_bits_stay_with_the_live_node() {
     check(live.binding.mode == HotkeyMode::inverse_hold, "mode comes from the saved binding");
 }
 
+void category_layout_round_trip() {
+    ui::RootMenuLayoutTargets targets;
+    std::array<ui::Category, 17> categories;
+    std::array<std::int32_t, 21> layout{};
+    std::array<std::uint32_t, 2> player_defaults{};
+    for (std::size_t i = 0; i < categories.size(); ++i) {
+        targets.categories[i] = &categories[i];
+        categories[i].column = std::int8_t(i);
+        categories[i].column_span = 6;
+        categories[i].row = 2;
+        categories[i].row_span = 10;
+    }
+    ui::capture_menu_layout(targets, layout, false, player_defaults);
+    auto inputs = saved_inputs();
+    for (std::size_t i = 0; i < 15; ++i)
+        inputs.menu_control_values[i] = layout[i + 1];
+    inputs.menu_control_values[15] = layout[19];
+    inputs.menu_control_values[16] = layout[20];
+
+    std::array<ui::Category, 17> restored;
+    for (std::size_t i = 0; i < restored.size(); ++i)
+        targets.categories[i] = &restored[i];
+    NativeOwner next;
+    const auto records = ui::restore_startup_settings_records(*next.state, save(inputs));
+    check(records[8], "the category layout record is restored");
+    ui::restore_menu_layout(targets, next.state->menu_controls);
+    for (std::size_t i = 0; i < restored.size(); ++i) {
+        const auto& category = restored[i];
+        check(category.column == std::int8_t(i) && category.column_span == 6 &&
+                  category.row == 2 && category.row_span == 10,
+              "each category restores its own grid position and size");
+    }
+}
+
 void corrupt_mode_is_ignored() {
     NativeOwner next;
     RegisteredHotkey live{};
@@ -123,6 +158,7 @@ void corrupt_mode_is_ignored() {
 int main() {
     try {
         key_mode_and_size_round_trip();
+        category_layout_round_trip();
         runtime_bits_stay_with_the_live_node();
         corrupt_mode_is_ignored();
     } catch (const std::exception& error) {

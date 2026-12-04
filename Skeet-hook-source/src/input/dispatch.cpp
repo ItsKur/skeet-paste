@@ -1,8 +1,60 @@
 #include "skeet/input/runtime.hpp"
+#include <array>
 #include <bit>
+#include <mutex>
 #include <stdexcept>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 
 namespace skeet::input {
+namespace {
+struct ScriptRect {
+    std::int32_t x = 0, y = 0, w = 0, h = 0;
+    ULONGLONG expires = 0;
+};
+// Scripts register from the paint thread; the window procedure reads on the game thread.
+std::mutex script_rects_lock;
+std::array<ScriptRect, 32> script_rects{};
+// Buttons pressed inside a script rect stay hidden from the skeet windows until released,
+// because window_mouse_move derives presses from the button bits of move messages.
+std::uint16_t script_held_buttons = 0;
+constexpr ULONGLONG script_rect_lifetime_ms = 150;
+
+bool cursor_in_script_rect(const ui::WindowMessage& message) {
+    POINT cursor{};
+    if (!GetCursorPos(&cursor) || !ScreenToClient(reinterpret_cast<HWND>(message.window), &cursor))
+        return false;
+    return script_mouse_blocked(cursor.x, cursor.y);
+}
+} // namespace
+
+void block_script_mouse(std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
+    if (w <= 0 || h <= 0)
+        return;
+    const auto now = GetTickCount64();
+    std::lock_guard guard(script_rects_lock);
+    auto* slot = &script_rects[0];
+    for (auto& rect : script_rects) {
+        if (rect.x == x && rect.y == y && rect.w == w && rect.h == h) {
+            slot = &rect;
+            break;
+        }
+        if (rect.expires < slot->expires)
+            slot = &rect;
+    }
+    *slot = {x, y, w, h, now + script_rect_lifetime_ms};
+}
+bool script_mouse_blocked(std::int32_t x, std::int32_t y) {
+    const auto now = GetTickCount64();
+    std::lock_guard guard(script_rects_lock);
+    for (const auto& rect : script_rects)
+        if (rect.expires > now && x >= rect.x && y >= rect.y && x < rect.x + rect.w &&
+            y < rect.y + rect.h)
+            return true;
+    return false;
+}
+
 bool Runtime::dispatch(ui::WindowMessage& original) { // 0x43405C69
     const auto previous_mouse_buttons = mouse_buttons;
     if (disabled)
@@ -53,10 +105,25 @@ bool Runtime::dispatch(ui::WindowMessage& original) { // 0x43405C69
         return false;
     const auto previous_keys = keys;
     bool consumed = false;
-    for (auto* window = windows; window; window = window->next) {
-        if (window->dispatch(message)) {
+    auto routed = message;
+    if (input.message - 0x200 < 15) {
+        const auto buttons = static_cast<std::uint16_t>(input.parameter & 0x1f);
+        const bool press = input.message == 0x201 || input.message == 0x204 ||
+                           input.message == 0x207 || input.message == 0x20b;
+        const bool wheel = input.message == 0x20a || input.message == 0x20e;
+        if ((press || wheel) && cursor_in_script_rect(message)) {
+            script_held_buttons |= static_cast<std::uint16_t>(buttons & ~previous_mouse_buttons);
             consumed = true;
-            break;
+        }
+        script_held_buttons &= buttons;
+        routed.input.parameter &= ~std::uint32_t(script_held_buttons);
+    }
+    if (!consumed) {
+        for (auto* window = windows; window; window = window->next) {
+            if (window->dispatch(routed)) {
+                consumed = true;
+                break;
+            }
         }
     }
     update_keys(input, consumed);

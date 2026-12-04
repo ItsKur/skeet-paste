@@ -375,8 +375,10 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                                               *input.live_bindings, engine, input, point, query)
                                         : trace_ballistic_bullet(engine, input.source, input.origin,
                                                                  point, filter, query);
-                const auto scaled = _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
-                if (damage <= 0 || scaled < input.minimum_damage)
+                const auto per_pellet =
+                    _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
+                const auto total = rage_detail::signed_word(std::uint32_t(per_pellet) * query.reserved);
+                if (damage <= 0 || per_pellet <= 0 || total < input.minimum_damage)
                     successes = 0;
             }
         }
@@ -747,20 +749,8 @@ TargetShotChoice select_target_for_shot(TargetBatch& batch,
                                                  evaluation.minimum_damage,
                                                  evaluation.minimum_chance, chance);
             };
-            if (!evaluate()) {
-                if (!(weapon_flags & 0x400U) || !(candidate.flags & 8U))
-                    continue;
-                candidate.flags &= ~8U;
-                candidate.primary = candidate.alternate_first;
-                if (!evaluate()) {
-                    if (!(candidate.flags & 0x10U))
-                        continue;
-                    candidate.flags &= ~0x10U;
-                    candidate.primary = candidate.alternate_second;
-                    if (!evaluate())
-                        continue;
-                }
-            }
+            if (!evaluate_with_alternates(candidate, weapon_flags & 0x400U, evaluate))
+                continue;
         }
         const auto effective = (candidate.primary.flags & 0x20U) ? chance * point_penalty : chance;
         if (!(chance_floor >= effective)) {

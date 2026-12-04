@@ -182,7 +182,7 @@ bool receive_shared_esp(SharedEspRuntime& runtime, void* message) { //433D5BCF
         cached->native.shared_rule_time = rule_time(runtime);
         cached->native.shared_yaw = normalize_movement_angle(float(decoded.yaw));
         cached->native.shared_yaw_tick = current_tick;
-        cached->native.flags = (cached->native.flags & ~0x40u) | 0x80u;
+        cached->native.flags = (cached->native.flags & ~client::inline_feedback_active) | 0x80u;
     }
     return true;
 }

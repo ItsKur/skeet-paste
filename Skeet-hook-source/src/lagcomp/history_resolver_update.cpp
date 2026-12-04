@@ -1,4 +1,5 @@
 #include "skeet/lagcomp/history_resolver_update.hpp"
+#include "skeet/lagcomp/interpolation.hpp"
 #include "skeet/engine/opaque_native_word.hpp"
 #include "skeet/client/player_state.hpp"
 #include "skeet/lagcomp/packet_capture.hpp"
@@ -126,8 +127,11 @@ bool feedback_from_environment(client::PlayerState& owner, void* player, std::ui
                        read<RageVector>(box, 0x14), radius};
     }
     const auto& source = owner.history.at(0);
-    const float yaw_delta =
+    const float yaw_difference =
         state.reference_yaw - std::bit_cast<float>(source.header.player_history_1ac);
+    if (!std::isfinite(yaw_difference))
+        return false;
+    const float yaw_delta = normalize(yaw_difference);
     const auto& old_origin = source.header.origin;
     const bool rebase = yaw_delta != 0.0f || old_origin[0] != origin[0] ||
                         old_origin[1] != origin[1] || old_origin[2] != origin[2];
@@ -172,11 +176,12 @@ void update_inline_feedback(client::PlayerState& owner, void* player, std::uint8
     const auto index = engine::invoke<std::int32_t>(static_cast<std::byte*>(player) + 8, 10);
     if (!bindings.player_table[std::size_t(index) * 0x20 + 6])
         return;
-    if (!(state.flags & 0x40u) && read<float>(&state, 4) == local_time(bindings)) {
-        state.flags |= 0x40u;
+    if (!(state.flags & client::inline_feedback_active) &&
+        state.shared_rule_time == local_time(bindings)) {
+        state.flags |= client::inline_feedback_active;
         const auto delta = normalize(state.reference_yaw - read<float>(&state, 8));
         if (absolute(delta) < 60.0f) {
-            mode = std::uint8_t(!(state.flags & 4u)) + 1;
+            mode = std::uint8_t(!(state.flags & client::resolver_yaw_side_flag)) + 1;
             state.resolver_slots[mode].attempt = resolver_runtime::classify_winning_pose(delta);
             state.resolver_status = 3;
             return;
@@ -236,7 +241,7 @@ bool recent_shot_matches_pose(const client::NativePlayerStateLayout& state, std:
     // A body-yaw change can invalidate it even when the eye yaw repeats.
     return old_error - estimate.error <= std::max(3.0f, maximum_yaw * 0.15f);
 }
-void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animation_state,
+bool choose_resolver_yaw(client::PlayerState& owner, void* player, void* animation_state,
                          SimulationTickSpan span, std::int32_t shot_tick, std::uint32_t& flags,
                          const HistoryResolverInput& input, HistoryResolverScratch& scratch,
                          const HistoryResolverUpdateBindings& bindings) {
@@ -244,9 +249,16 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
     const auto angles = bindings.entity.offsets.eye_angles;
     const auto* table = bindings.player_table + input.player_table_offset;
     const float previous_animation_yaw = read<float>(animation_state, 0x80);
+    bool defensive_flick = false;
+    if (!table[5] && input.simulation_rollback && !(flags & 5u) && owner.history.count) {
+        const auto& previous = owner.history.at(0).header;
+        const auto previous_yaw = std::bit_cast<float>(previous.player_history_1ac);
+        const auto delta = state.reference_yaw - previous_yaw;
+        defensive_flick = std::isfinite(delta) && absolute(normalize(delta)) < 15.0f;
+    }
     using resolver_runtime::JitterDecision;
     auto& evidence = owner.jitter.current;
-    const bool evaluate_jitter = bindings.configuration.jitter_enabled() &&
+    const bool evaluate_jitter = !defensive_flick && bindings.configuration.jitter_enabled() &&
                                  evidence.tick == span.last && span.count >= 1 && span.count <= 16 &&
                                  !(flags & 5u);
     if (evaluate_jitter) {
@@ -260,7 +272,7 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
         write(animation_state, 0x80, state.reference_yaw - float(read<std::int32_t>(table, 8)));
         evidence.decision = JitterDecision::forced_yaw;
     } else {
-        if (table[6] || use_prior) {
+        if (table[6] || use_prior || defensive_flick) {
             if (table[6] && !table[4] && bindings.configuration.prediction_available) {
                 float pitch = read<float>(player, angles);
                 const auto delta =
@@ -280,11 +292,14 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
             std::uint8_t mode = 0, attempt = 0;
             const bool stock_selects_pose = table[6] &&
                 (span.count > 1 || read<std::uint8_t>(&state, 0xA3) > 1);
-            if (stock_selects_pose || use_prior)
+            if (defensive_flick)
+                state.flags ^= client::resolver_yaw_side_flag;
+            if (stock_selects_pose || use_prior || defensive_flick)
                 mode = (flags & 4u) && bindings.shot_angles_active
                            ? 3
-                           : std::uint8_t(!(state.flags & 4u)) + 1;
-            update_inline_feedback(owner, player, mode, span, flags, scratch, bindings);
+                           : std::uint8_t(!(state.flags & client::resolver_yaw_side_flag)) + 1;
+            if (!defensive_flick)
+                update_inline_feedback(owner, player, mode, span, flags, scratch, bindings);
             if (use_prior && mode > 0 && mode < 3) {
                 auto& decision = evidence.decision;
                 if (state.resolver_status != 0) {
@@ -308,11 +323,12 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
                 mode = input.previous_resolver_index;
                 attempt = read<std::uint8_t>(&state, 0xA2);
             } else if (mode < 3) {
-                const auto index =
-                    engine::invoke<std::int32_t>(static_cast<std::byte*>(player) + 8, 10);
+                const bool enabled = defensive_flick ||
+                    bindings.player_table[std::size_t(engine::invoke<std::int32_t>(
+                        static_cast<std::byte*>(player) + 8, 10)) * 0x20 + 6];
                 attempt = state.resolver_slots[mode].attempt % 3u;
                 if (attempt == 0) {
-                    if (evidence.applied() || bindings.player_table[std::size_t(index) * 0x20 + 6] ||
+                    if (evidence.applied() || enabled ||
                         read<std::int32_t>(&state, std::size_t(mode) * 0x24 + 0x20) > 1 ||
                         absolute(bindings.current_time -
                                  read<float>(&state, std::size_t(mode) * 0x24 + 0x1C)) <= 2.0f)
@@ -358,8 +374,14 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
             write(player, bindings.entity.offsets.field_a2a8247f, read<float>(player, angles + 4));
     }
     const auto yaw = read<float>(animation_state, 0x80);
-    if (previous_animation_yaw != yaw)
-        write(animation_state, 0x80, normalize(yaw));
+    if (previous_animation_yaw != yaw || defensive_flick) {
+        const auto applied_yaw = normalize(yaw);
+        write(animation_state, 0x80, applied_yaw);
+        if (defensive_flick && std::isfinite(applied_yaw))
+            owner.resolver_detection.last_applied_angle =
+                std::uint16_t(truncate(applied_yaw * (65536.0f / 360.0f)));
+    }
+    return defensive_flick;
 }
 
 struct StepFields {
@@ -505,6 +527,8 @@ void step_stock_animation(client::PlayerState& owner, void* player, void* animat
         read<float>(&state, 0x538) > 0.5f &&
         read<float>(&state, 0x538) == read<float>(&state, 0x3CC);
     const auto first = subtract(span.last, ticks);
+    // A flick observed at the endpoint gives no evidence for applying it to earlier ticks.
+    current.angles = history_replay_angles(owner.history, first, saved.angles);
     write(animation_state, 0x6C, float(first) * bindings.entity.interval);
     auto vertical = current.velocity[2];
     for (auto tick = add(first, 1); tick < span.last; tick = add(tick, 1)) {
@@ -890,13 +914,13 @@ update_history_resolver(client::PlayerState& owner, void* player, void* animatio
     const auto saved_lower_body = read<float>(player, bindings.entity.offsets.field_a2a8247f);
     const auto previous_yaw = read<float>(animation_state, 0x80);
     if (resolve) {
-        choose_resolver_yaw(owner, player, animation_state, span, shot_tick, flags, input, scratch,
-                            bindings);
+        result.defensive_flick = choose_resolver_yaw(owner, player, animation_state, span,
+                                                    shot_tick, flags, input, scratch, bindings);
         const auto yaw = read<float>(player, angles + 4);
         if (saved_yaw != yaw)
             write(player, angles + 4, normalize(yaw));
     }
-    if ((resolve || rebuild) && !(flags & 1u) && span.count > 1)
+    if ((resolve || rebuild) && !result.defensive_flick && !(flags & 1u) && span.count > 1)
         step_history_animation(owner, player, animation_state, span, shot_tick, flags, result,
                                bindings, previous_yaw);
     if (resolve) {

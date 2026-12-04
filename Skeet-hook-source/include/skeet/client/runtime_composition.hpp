@@ -41,7 +41,6 @@ struct Config;
 struct GlobalConfig;
 struct FakeLagSettings;
 struct OtherGlobalSettings;
-struct AntiAimExtraSettings;
 struct StartupInitializerBindings;
 }
 namespace skeet::esp {
@@ -192,7 +191,6 @@ public:
     anti_aim::GlobalConfig& anti_aim_global() noexcept;
     anti_aim::FakeLagSettings& fake_lag_settings() noexcept;
     anti_aim::OtherGlobalSettings& anti_aim_other() noexcept;
-    anti_aim::AntiAimExtraSettings& anti_aim_extra() noexcept;
     esp::PlayerEspSettings& player_esp_settings() noexcept;
     esp::OtherEspSettings& other_esp_settings() noexcept;
     esp::EffectsSettings& effects_settings() noexcept;

@@ -187,9 +187,9 @@ ScriptOwner::ScriptOwner(ScriptOwnerStorage storage, ScriptRuntime& runtime,
 ScriptOwner::~ScriptOwner() noexcept(false) = default;
 
 void ScriptOwner::initialize_callback_process() { //43486D1A
-    auto* replacement = static_cast<client::ScriptCommand*>(allocate_aligned(memory_, 0x34));
+    auto* replacement = static_cast<client::ScriptCommand*>(allocate_aligned(memory_, sizeof(client::ScriptCommand)));
     if (replacement)
-        std::memset(replacement, 0, 0x34);
+        std::memset(replacement, 0, sizeof(client::ScriptCommand));
     auto& current = modules_.command_snapshot();
     if (replacement != current) {
         free_aligned(memory_, current);

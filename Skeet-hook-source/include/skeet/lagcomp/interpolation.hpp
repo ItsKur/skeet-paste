@@ -2,6 +2,9 @@
 #include "history.hpp"
 
 namespace skeet::lagcomp {
+Vector history_replay_angles(const RecordRing&, std::int32_t first_tick,
+                             const Vector& received_angles) noexcept;
+
 using Quaternion = std::array<float, 4>;
 struct RotationMath {
     // The actual SSE CRT imports are genuine dependencies. atan2 uses double

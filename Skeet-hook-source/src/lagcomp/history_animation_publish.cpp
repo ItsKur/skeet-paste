@@ -331,7 +331,7 @@ void resolve_movement(client::PlayerState& owner, void* player, void* state,
 }
 void publish_history_animation(client::PlayerState& owner, void* player, void* state,
                                std::int32_t simulation_tick, std::int32_t simulation_ticks,
-                               float speed_fraction, float layer_weight,
+                               float speed_fraction, float layer_weight, bool defensive_flick,
                                std::uint32_t& update_flags,
                                const HistoryAnimationPublishSaved& saved,
                                const HistoryAnimationPublishBindings& bindings) {
@@ -375,8 +375,9 @@ void publish_history_animation(client::PlayerState& owner, void* player, void* s
     write(state, 0x190, read<std::uint32_t>(&owner.native, 0x538));
     write(state, 0x198, read<std::uint32_t>(&owner.native, 0x544));
     write(state, 0x180, read<std::uint32_t>(&owner.native, 0x5C4));
-    if (movement_eligible(owner, player, state, simulation_tick, simulation_ticks, update_flags,
-                          bindings))
+    if (!defensive_flick &&
+        movement_eligible(owner, player, state, simulation_tick, simulation_ticks,
+                          update_flags, bindings))
         resolve_movement(owner, player, state, simulation_tick, speed_fraction, update_flags,
                          bindings);
     write(player, bindings.fields.invalidation_counter, std::uint32_t(0));

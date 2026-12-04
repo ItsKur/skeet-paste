@@ -1,4 +1,5 @@
 #include "skeet/client/commands.hpp"
+#include "skeet/anti_aim/hidden_angles.hpp"
 #include <cmath>
 
 namespace skeet::client {
@@ -40,6 +41,7 @@ ScriptCommandBaseline capture_script_command(ScriptCommand& state, const Command
     state.state_bit_3 = (flags >> 3) & 1;
     state.state_bit_18 = (flags >> 18) & 1;
     state.state_bit_20 = 0;
+    state.override_hidden_pitch = state.override_hidden_yaw = 0;
     return {state.send_packet, state.tick_shift_state, state.state_bit_18};
 }
 
@@ -87,6 +89,11 @@ void apply_script_command(ScriptCommand& state, Command& command, float& move_ya
         flags ^= ((std::uint32_t(state.state_bit_18) << 18) ^ flags) & 0x40000;
     if (state.state_bit_20 != 0)
         flags |= 0x100000;
+    auto& hidden = anti_aim::hidden_angles();
+    hidden.pitch_set = state.override_hidden_pitch != 0;
+    hidden.yaw_set = state.override_hidden_yaw != 0;
+    hidden.pitch = state.hidden_pitch;
+    hidden.yaw = state.hidden_yaw;
 }
 
 } // namespace skeet::client

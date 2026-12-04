@@ -1,7 +1,10 @@
 #include "client_detail.hpp"
 #include "skeet/script/cvar_api.hpp"
+#include "skeet/input/runtime.hpp"
 #include "skeet/menu/players_menu.hpp"
 #include "skeet/movement/steering_math.hpp"
+#include "skeet/script/manager.hpp"
+#include "manager_detail.hpp"
 #include <cmath>
 #include <stdexcept>
 #define WIN32_LEAN_AND_MEAN
@@ -76,6 +79,21 @@ int ClientModule::queries(Export operation, void* state) {
                 engine::invoke<void>(variable, 14, value);
         }
         return 0;
+    }
+    case Export::block_mouse: {
+        // client.block_mouse(x, y, w, h): valid for a short time, so scripts call it every frame.
+        const auto x = std::int32_t(api.checkinteger(state, 1)), y = std::int32_t(api.checkinteger(state, 2));
+        const auto w = std::int32_t(api.checkinteger(state, 3)), h = std::int32_t(api.checkinteger(state, 4));
+        input::block_script_mouse(x, y, w, h);
+        return 0;
+    }
+    case Export::get_game_directory: {
+        const auto directory = system_script_files().current_directory();
+        if (!directory)
+            return api.lerror(state, "could not determine the game directory");
+        const auto path = manager_detail::utf8(*directory);
+        api.pushlstring(state, path.data(), path.size());
+        return 1;
     }
     case Export::screen_size: { //433952AD
         std::int32_t width = 0, height = 0;

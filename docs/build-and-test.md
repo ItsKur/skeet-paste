@@ -17,12 +17,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -ToolchainRo
 ## C++ port tests
 - Enabled by CMake option `SKEET_BUILD_PORT_TESTS` (`cmake/port-tests.cmake`); it is ON in the `native-core-x86` cache.
 - Each test is a standalone exe `build\native-core-x86\skeet_<name>_tests.exe`, exit code 0 = pass. **Verified**: `skeet_resolver_policy_tests.exe` (0.5 s) and `skeet_menu_persistence_tests.exe` pass when run directly from that directory.
-- Registered tests (15, from `port-tests.cmake`): buybot, resolver_diagnostics, resolver_log, diagnostic_path, resolver_observation, scanning_geometry, resolver_policy, resolver_menu, jitter_feedback, menu_persistence, persist_trigger, render_scratch, anti_aim_builder, rage_record_hold, restriction_probe. Exe name = `skeet_<name>_tests` (`skeet_buybot_tests` is built from two source files).
+- Registered tests (15, from `port-tests.cmake`): buybot, resolver_diagnostics, resolver_log, diagnostic_path, resolver_observation, scanning_geometry, resolver_policy, resolver_menu, jitter_feedback, menu_persistence, persist_trigger, render_scratch, anti_aim_menu, rage_record_hold, restriction_probe. Exe name = `skeet_<name>_tests` (`skeet_buybot_tests` is built from two source files).
 - Build one: `cmake --build build\native-core-x86 --target skeet_<name>_tests`. **Verified 2026-12-01, `ed6627e+wip`**: that incremental rebuild of `skeet_resolver_policy_tests` succeeded with the VS cmake from env-check (re-globs, relinks, seconds) and the exe exited 0. Run all: `ctest --test-dir build\native-core-x86 --output-on-failure` (ctest not run this session — Expected).
 - **Stale-exe warning (Verified 2026-11-29)**: exes in the build dir can predate sources. `skeet_anti_aim_config_tests.exe` exists but is not in `port-tests.cmake` (orphan); exes for scanning_geometry, jitter_feedback, render_scratch were absent (never built in that dir). Rebuild the target before trusting a pass.
 - Test sources `tests/*_test.cpp` use asserts (`-UNDEBUG` is applied for MinGW so asserts stay active).
 
 ## Lua script tests (Verified 2026-12-01, `ed6627e`+wip)
+
+Run `lua_host.exe tests/lua/neverlose_compat_test.lua` from the DLL source directory for the embedded Neverlose adapter test (utils, events/cmd/aim translation, overrides, script window click; verified 2026-12-03, `aaed1c0+wip`).
+
+`lua_host.exe tests/lua/neverlose_api_test.lua` covers the wider NL API surface: colour methods, rounded/alpha/font rendering, msgpack, `files.get_crc32`, ragebot binds through `ui.find` and `ui.get_binds`, `group:value`/`hotkey`, entity prop writes and the offline `network` failure path (verified 2026-12-04, `aaed1c0+wip`). The corpus harness stubs `wininet`, so `network.*` never leaves the machine during tests.
+Pass the directory containing `neverlose/pui.lua` as a second argument to exercise that library against the adapter.
+Reference library corpus: `python tools/neverlose_corpus.py Neverlose-Blue-cheat-reconstructed/runtime/libraries/open_source --expect Skeet-hook-source/tests/lua/neverlose_corpus_expected.txt` loads each of the 122 libraries through the adapter (`tests/lua/neverlose_corpus_test.lua`, one `lua_host` per library, permissive host stubs) and fires each host event it registers once. Libraries that need game interfaces or signature scans are listed as expected failures; any other failure exits 1 (verified 2026-12-04: 89/122 load, no unexpected failures).
 
 The scripts in `lua/` are not part of the DLL build; they are loaded at runtime by `src/script/`. Test them offline against the hook's own pinned interpreter:
 

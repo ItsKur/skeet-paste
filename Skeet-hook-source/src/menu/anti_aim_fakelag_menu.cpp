@@ -1,4 +1,5 @@
 #include "skeet/menu/anti_aim_extra_menu.hpp"
+#include "skeet/anti_aim/config.hpp"
 #include "config_binding.hpp"
 #include <algorithm>
 
@@ -10,7 +11,8 @@ FakeLagMenu::FakeLagMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
                                         {0x27D21BD4u, ConfigType::hotkey},
                                         {0x2A71D5FCu, ConfigType::integer},
                                         {0xCA9768E6u, ConfigType::integer},
-                                        {0xF17FEF11u, ConfigType::integer}};
+                                        {0xF17FEF11u, ConfigType::integer},
+                                        {anti_aim::air_lag_config_hash, ConfigType::boolean}};
     require_settings(settings, required);
     tab.categories.push_back(&category_);
     add<Checkbox>(category_, 0xF9BBEC7Bu, u"Enabled", value<BooleanConfig>(settings, 0xF9BBEC7Bu),
@@ -24,6 +26,8 @@ FakeLagMenu::FakeLagMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
                 value<IntegerConfig>(settings, 0xCA9768E6u), true, 0x25u, 1.0f, identities);
     limit_ = &add<Slider>(category_, 0xF17FEF11u, u"Limit", 1, 15,
                           value<IntegerConfig>(settings, 0xF17FEF11u), true, 0u, 1.0f, identities);
+    add<Checkbox>(category_, anti_aim::air_lag_config_hash, u"Air lag",
+                  value<BooleanConfig>(settings, anti_aim::air_lag_config_hash), identities);
 }
 FakeLagMenu::~FakeLagMenu() {
     std::erase(tab_.categories, &category_);

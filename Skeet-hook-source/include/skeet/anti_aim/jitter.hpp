@@ -9,7 +9,6 @@ struct JitterSettings {
     float minimum_skitter; // owner + 0x14C; default 20
     float maximum_skitter; // owner + 0x148; default 90
     std::array<float, 12> skitter = {-1, 1, 0, -1, 1, -1, 0, 1, -1, 0, 1, 0}; // +0x15C
-    std::int32_t ways = 3;
 };
 struct JitterRandom {
     void* context;

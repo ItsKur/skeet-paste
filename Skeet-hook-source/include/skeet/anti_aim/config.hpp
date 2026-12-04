@@ -4,6 +4,7 @@
 namespace skeet::anti_aim {
 using BodyYawOffsetsConfig = ConfigValue<std::array<std::int32_t, 4>>;
 using YawOffsetsConfig = ConfigValue<std::array<std::int32_t, 6>>;
+inline constexpr std::uint32_t defensive_flick_config_hash = 0x98417F0Eu;
 
 struct GlobalConfig {
     BooleanConfig enabled{{{nullptr, nullptr, 0x96C0EF29u}, 1, ConfigType::boolean, 0},
@@ -14,6 +15,7 @@ struct GlobalConfig {
                       0}; // 0x434682EC
     IntegerConfig body_yaw{{{nullptr, nullptr, 0x4D6D88C6u}, 4, ConfigType::integer, 0},
                            0}; // 0x434685A8
+    BooleanConfig defensive_flick;
 };
 
 // Offsets are relative to the owner constructed at 0x43490435.
@@ -41,11 +43,13 @@ void register_global_config(ConfigRegistries&, GlobalConfig&) noexcept;
 void initialize_owner_config(ConfigRegistries&, Config&) noexcept;
 void finish_owner_config(Config&) noexcept;
 void initialize_config(ConfigRegistries&, Config&) noexcept;
+inline constexpr std::uint32_t air_lag_config_hash = 0xF810061Au;
 struct FakeLagSettings {
     BooleanConfig enabled{{{nullptr, nullptr, 0xF9BBEC7BU}, 1, ConfigType::boolean, 0},
                           0}; //43468D54
     HotkeyConfig hotkey{{{nullptr, nullptr, 0x27D21BD4U}, 8, ConfigType::hotkey, 0}, {}}; //43467E00
     IntegerConfig amount, variance, limit; //owner434901DA +0C/+20/+34
+    BooleanConfig air_lag;
 };
 struct OtherGlobalSettings {
     HotkeyConfig slow_motion_key{{{nullptr, nullptr, 0x7293DE2AU}, 8, ConfigType::hotkey, 0},

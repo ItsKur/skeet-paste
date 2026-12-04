@@ -55,6 +55,8 @@ struct RootMenuLayoutTargets {
 void capture_menu_layout(const RootMenuLayoutTargets& targets,
                          std::array<std::int32_t, 21>& destination, bool built_in,
                          std::array<std::uint32_t, 2>& player_defaults);
+void restore_menu_layout(const RootMenuLayoutTargets& targets,
+                         const std::array<std::int32_t, 21>& source);
 // 433815C4 reads engine slot26 and the decoded43468EA4 ConVar parent chain.
 void update_rage_hit_chance_visibility(Widget& hit_chance, void* engine,
                                        const void* accuracy_variable);

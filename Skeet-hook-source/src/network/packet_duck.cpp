@@ -41,7 +41,8 @@ struct CapturedDuckInput {
 };
 }
 bool fake_lag_active(const FakeLagActivation& activation) {
-    return activation.enabled && hotkey_active(activation.key, activation.input);
+    return (activation.enabled || activation.air_lag_active) &&
+           hotkey_active(activation.key, activation.input);
 }
 void update_packet_duck(FakeLagState& state, const DuckPacketInput& input, std::uint32_t& buttons,
                         std::uint32_t& flags) {

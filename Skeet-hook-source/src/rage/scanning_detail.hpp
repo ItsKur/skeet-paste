@@ -34,9 +34,9 @@ DamageRayResult damage_ray(const ScanContext&, BallisticEntity, const Geometry&,
 float minimum_multiplier(const ScanPolicy&, std::int32_t health, std::int32_t damage,
                          std::int32_t hitgroup, std::int32_t weapon_id) noexcept;
 RageSpreadBasis spread_basis(const RageVector&) noexcept;
-RageHitchance normal_chance(const ScanContext&, void* player, const Geometry&,
+RageHitchance normal_chance(const ScanContext&, const Geometry&,
                             const RageSpreadBasis&, float range, std::int32_t hitgroup,
                             float minimum_multiplier);
-void refine(const ScanContext&, const ScanPolicy&, std::int32_t health, void* player,
+void refine(const ScanContext&, const ScanPolicy&, std::int32_t health,
             BallisticEntity target, const Geometry&, TargetPoint&);
 }

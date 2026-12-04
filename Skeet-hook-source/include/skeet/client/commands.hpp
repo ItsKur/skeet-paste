@@ -113,8 +113,12 @@ struct ScriptCommand {
     std::int32_t weapon_select, weapon_subtype;
     float move_yaw;
     std::uint8_t tick_shift_state, state_bit_3, state_bit_18, state_bit_20;
+    // Not in the original: Neverlose hidden (defensive) angle requests, see anti_aim/hidden_angles.
+    float hidden_pitch, hidden_yaw;
+    std::uint8_t override_hidden_pitch, override_hidden_yaw;
+    std::array<std::uint8_t, 2> hidden_padding;
 };
-static_assert(sizeof(ScriptCommand) == 0x34);
+static_assert(sizeof(ScriptCommand) == 0x40);
 static_assert(offsetof(ScriptCommand, buttons) == 0x20);
 
 // Exact snapshot and apply blocks of 43347D5C. The callback sees the same

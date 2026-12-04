@@ -187,7 +187,9 @@ public:
         get_model_name,
         register_esp_flag,
         current_threat,
-        request_full_update
+        request_full_update,
+        get_game_directory,
+        block_mouse // extension: script-owned rects that keep presses out of skeet windows
     };
     int invoke(Export, void*);
     int callbacks(Export, void*);

@@ -22,6 +22,7 @@ __pycache__/
 loader.ini
 configs/*.txt
 project-architecture.txt
+/handoff.md
 CMakeUserPresets.json
 .vs/
 .idea/

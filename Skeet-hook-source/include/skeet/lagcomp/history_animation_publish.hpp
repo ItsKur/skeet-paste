@@ -59,7 +59,7 @@ struct HistoryAnimationPublishBindings {
 // layer_weight and speed_fraction are the resolver worker's outgoing carries.
 void publish_history_animation(client::PlayerState&, void* player, void* animation_state,
                                std::int32_t simulation_tick, std::int32_t simulation_ticks,
-                               float speed_fraction, float layer_weight,
+                               float speed_fraction, float layer_weight, bool defensive_flick,
                                std::uint32_t& update_flags, const HistoryAnimationPublishSaved&,
                                const HistoryAnimationPublishBindings&);
 //43415F6F..43415FF9, also reached by the native missing-animation-state arm.

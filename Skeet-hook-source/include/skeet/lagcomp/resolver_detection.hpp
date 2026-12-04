@@ -9,6 +9,9 @@ struct ResolverDetectionState {
     float pitch_duration_178;
     std::uint16_t field_a6;
     resolver_runtime::SelectionState selection;
+    std::int8_t yaw_direction = 0;
+    std::int8_t pitch_direction = 0;
+    std::uint16_t last_applied_angle = 0; // yaw in 16-bit turn units
 };
 struct ResolverDetectionInput {
     std::int32_t simulation_ticks;
@@ -20,8 +23,8 @@ struct ResolverDetectionInput {
 };
 // Complete4334D33C. Only the most recent packet is inspected.
 bool newest_packet_timing_discontinuity(const LagTimeline&) noexcept;
-// Complete4340D65E..4340D89F. Sustained yaw change>40 or pitch>70 enables
-// resolver handling after1.2 seconds. The native packet condition is a separate
-// immediate gate; it does not reset timers or publish a new attempt.
+bool newest_packet_simulation_rollback(const LagTimeline&) noexcept;
+// Same-direction yaw or pitch evidence must repeat before timing starts.
+// Packet timing can still enable the resolver without seeding an attempt.
 bool update_resolver_detection(ResolverDetectionState&, const ResolverDetectionInput&) noexcept;
 } // namespace skeet::lagcomp

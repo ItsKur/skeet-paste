@@ -29,20 +29,8 @@ TargetShotChoice select_acquired_target_for_shot(TargetBatch& batch, Acquisition
                 return evaluate_final_target(frame, state, candidate, evaluation, context_flags,
                                              bindings, chance);
             };
-            if (!evaluate()) {
-                if (!(frame.flags & 0x400U) || !(candidate.flags & 8U))
-                    continue;
-                candidate.flags &= ~8U;
-                candidate.primary = candidate.alternate_first;
-                if (!evaluate()) {
-                    if (!(candidate.flags & 0x10U))
-                        continue;
-                    candidate.flags &= ~0x10U;
-                    candidate.primary = candidate.alternate_second;
-                    if (!evaluate())
-                        continue;
-                }
-            }
+            if (!evaluate_with_alternates(candidate, frame.flags & 0x400U, evaluate))
+                continue;
         }
         // Stack2C starts at +0.0 and stack90 at0.5; neither is rewritten
         // between the complete main entry and the selection loop.

@@ -168,6 +168,24 @@ struct FinalTargetEvaluation {
     std::int32_t minimum_damage;
     float minimum_chance;
 };
+// Final evaluation with the original same-command fallback: when firing this tick, a
+// failing primary is replaced by alternate_first, then alternate_second.
+template <class Evaluate>
+bool evaluate_with_alternates(TargetCandidate& candidate, bool firing, Evaluate&& evaluate) {
+    if (evaluate())
+        return true;
+    if (!firing || !(candidate.flags & 8U))
+        return false;
+    candidate.flags &= ~8U;
+    candidate.primary = candidate.alternate_first;
+    if (evaluate())
+        return true;
+    if (!(candidate.flags & 0x10U))
+        return false;
+    candidate.flags &= ~0x10U;
+    candidate.primary = candidate.alternate_second;
+    return evaluate();
+}
 struct TargetShotChoice {
     TargetCandidate* candidate = nullptr;
     std::size_t ordinal = no_rage_point;

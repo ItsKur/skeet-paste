@@ -39,7 +39,7 @@ RageHitchance evaluate_rage_hitchance(const RageHitchanceInput& input,
         const RageScanHitbox* selected = nullptr;
         for (const auto index : hitbox_order) {
             if (index >= input.hitboxes.size())
-                break;
+                continue; // short (custom) models: skip missing arms, still reach legs
             const auto& hitbox = input.hitboxes[index];
             if (hitgroup_rank[std::uint32_t(hitbox.hitgroup) & 15U] > rank_limit)
                 break;

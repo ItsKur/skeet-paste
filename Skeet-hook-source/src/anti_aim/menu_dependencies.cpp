@@ -28,7 +28,7 @@ void yaw_changed(MenuDependencies& widgets, const ui::ComboBox& source) {
 void jitter_changed(MenuDependencies& widgets, const ui::ComboBox& source,
                     const ui::ComboBox& yaw) {
     const auto jitter = current(source);
-    if (source.value && jitter >= 7)
+    if (source.value && jitter >= 5)
         return;
     widgets.yaw_jitter_offset.set_visible(jitter != 0 && current(yaw) != 0);
 }

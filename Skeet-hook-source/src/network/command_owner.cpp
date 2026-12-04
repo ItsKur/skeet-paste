@@ -38,8 +38,12 @@ float convar_float(const void* object) noexcept {
     return std::bit_cast<float>(field<std::uint32_t>(object, 0x2c) ^
                                 std::uint32_t(reinterpret_cast<std::uintptr_t>(object)));
 }
-FakeLagActivation activation(const PacketCommandOwner& owner) noexcept {
-    return {owner.settings.enabled.value, owner.settings.hotkey.value.binding, owner.globals.input};
+FakeLagActivation activation(const PacketCommandOwner& owner, const void* player) noexcept {
+    const bool air_lag = owner.settings.air_lag.value && player &&
+                         field<std::uint8_t>(player, owner.offsets.state_7501cb91) == 2 &&
+                         !(field<std::uint32_t>(player, owner.offsets.player_flags_e2fbe695) & 1U);
+    return {owner.settings.enabled.value, owner.settings.hotkey.value.binding, owner.globals.input,
+            air_lag};
 }
 void* rules(const PacketCommandOwner& owner) noexcept {
     return owner.globals.shared_player ? *owner.globals.shared_player : nullptr;
@@ -141,11 +145,12 @@ void process_packet_phase4(PacketCommandOwner& owner, client::CommandFrame& fram
     begin_fake_lag_tick(owner.state, packet, owner.globals.collision_result);
     if (freeze_period(owner))
         return;
-    if (fake_lag_active(activation(owner))) {
+    const auto gates = activation(owner, player);
+    if (fake_lag_active(gates)) {
         if (select_fake_lag_limit(owner.state, packet, *owner.globals.interval,
                                   owner.bindings.random))
             refresh_and_trigger(owner, frame, player, command, packet, flags);
-        apply_fake_lag_send_gate(owner.state, packet, flags, send_packet);
+        apply_fake_lag_send_gate(owner.state, packet, flags, send_packet, gates.air_lag_active);
     }
     finish_fake_lag_tick(owner.state, packet, owner.target.handle,
                          std::bit_cast<std::int32_t>(owner.target.fields_18[0]));

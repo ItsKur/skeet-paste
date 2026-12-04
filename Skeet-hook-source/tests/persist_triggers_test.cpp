@@ -208,6 +208,30 @@ void release_seen_by_mouse_move_persists_once() {
           "a release first seen in WM_MOUSEMOVE and then WM_LBUTTONUP persists once");
 }
 
+void category_move_persists_at_release() {
+    ResizeFixture fixture;
+    WidgetIdentities identities;
+    Point next{};
+    Tab tab(fixture.window.navigation, fixture.window.input, fixture.window.geometry, u"Layout",
+            next, identities);
+    tab.identity = 0;
+    Category category(&tab, u"Tile", {0, 12, 0, 12}, 0, true, identities);
+    Widget child;
+    category.elements.push_back(&child);
+    tab.categories.push_back(&category);
+    fixture.window.tabs.front() = &tab;
+    category.geometry.bounds = {100, 100, 200, 150};
+
+    fixture.press({120, 105});
+    fixture.move({150, 105}, MK_LBUTTON);
+    check(category.column == 1, "dragging a category changes its grid position");
+    check(fixture.backend.writes == 0, "the category does not save while dragging");
+    fixture.move({180, 105}, 0);
+    check(category.column == 1, "a mouse move without the button does not move the tile");
+    fixture.release({150, 105});
+    check(fixture.backend.writes == 1, "the category saves once when released");
+}
+
 void unchanged_or_locked_resize_does_not_persist() {
     ResizeFixture fixture;
     const Point grip{595, 395};
@@ -239,6 +263,7 @@ int main() {
         menu_key_change_persists_once();
         resize_drag_persists_once_at_release();
         release_seen_by_mouse_move_persists_once();
+        category_move_persists_at_release();
         unchanged_or_locked_resize_does_not_persist();
     } catch (const std::exception& error) {
         std::printf("FAIL: exception: %s\n", error.what());

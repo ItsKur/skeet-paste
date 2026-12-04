@@ -89,8 +89,8 @@ struct TargetBatch {
     std::array<TargetCandidate*, 16> candidates{};
     std::size_t count = 0;
 };
-// 4336070E..43360869, copying all 14 dwords of each selected point into the
-// candidate. Unassigned primary/alternate slots retain their previous bytes.
+// Copies the selected points and fallbacks into the candidate.
+// Unassigned primary/alternate slots retain their previous bytes.
 void select_target_points(TargetCandidate&, std::span<const TargetPoint>,
                           std::uint32_t priority_mask);
 struct TargetRecordPolicy {
@@ -135,8 +135,8 @@ struct TargetRecordChoice {
 };
 // 4336C59D..4336C64E, the opening traversal of history_select_lag_record.
 // Compares consecutive origins, rejecting differences above 4096 squared,
-// then chooses the first simulation tick no newer than the requested tick.
-// A request older than the ring selects its last record. Record interpolation,
+// then chooses the first distinct sample no newer than the requested tick.
+// A request older than usable history selects its last sample. Record interpolation,
 // resolver mutation, extrapolation and finalization follow this stage.
 TargetRecordChoice choose_target_record(const TargetRecordHistory&, std::int32_t requested_tick,
                                         float interval) noexcept;

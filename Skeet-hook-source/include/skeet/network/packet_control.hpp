@@ -62,6 +62,7 @@ struct FakeLagActivation {
     const std::uint8_t& enabled; // 43468D64
     const HotkeyBinding& key; // 43467E20/24
     const InputBitmap& input;
+    bool air_lag_active = false;
 };
 bool fake_lag_active(const FakeLagActivation&); // complete 4333FD0C + native hotkey handlers
 struct DuckPacketInput {
@@ -91,7 +92,7 @@ void begin_fake_lag_tick(FakeLagState&, const PacketFrame&, bool& trace_result) 
 bool select_fake_lag_limit(FakeLagState&, const PacketFrame&, float tick_interval,
                            const RandomInterface&); // 433A0732..433A0903
 void apply_fake_lag_send_gate(const FakeLagState&, const PacketFrame&, std::uint32_t command_flags,
-                              std::uint8_t& send_packet) noexcept;
+                              std::uint8_t& send_packet, bool air_lag = false) noexcept;
 void finish_fake_lag_tick(FakeLagState&, const PacketFrame&, std::int32_t target,
                           std::int32_t target_state) noexcept;
 bool fake_lag_pending(std::int32_t configured_limit, const PacketFrame&,

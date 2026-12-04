@@ -1,6 +1,5 @@
 #pragma once
 #include "skeet/anti_aim/config.hpp"
-#include "skeet/anti_aim/extra_settings.hpp"
 #include "skeet/anti_aim/state.hpp"
 #include "skeet/esp/player_runtime.hpp"
 #include "skeet/misc/ping_spike.hpp"
@@ -17,13 +16,6 @@ void draw_freestanding_indicator(ui::RenderQueue& queue, script::Bridge& scripts
                                  const IntegerConfig& feature_indicators,
                                  const esp::RuntimePlayer& local_player, InputBitmap input,
                                  std::int32_t& cursor, const esp::IndicatorLayout& layout);
-// Native LBY breaker: "LBY" while armed, plus "INVERT" while its desync
-// inverter is toggled. Shares the anti-aim indicator bit (32) with "FS".
-void draw_lby_breaker_indicator(ui::RenderQueue& queue, script::Bridge& scripts,
-                                const anti_aim::AntiAimExtraSettings& extra,
-                                const IntegerConfig& feature_indicators,
-                                const esp::RuntimePlayer& local_player, InputBitmap input,
-                                std::int32_t& cursor, const esp::IndicatorLayout& layout);
 // Complete valid-player 433DF3FC. Calls the recovered PingSpikeRuntime::active
 // owner and engine/channel virtuals, then the native HSV color/indicator chain.
 void draw_ping_indicator(ui::RenderQueue& queue, script::Bridge& scripts,

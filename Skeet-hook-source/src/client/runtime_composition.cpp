@@ -15,7 +15,6 @@
 #include "skeet/client/global_config_initializers.hpp"
 #include "skeet/client/target_mask_owner.hpp"
 #include "skeet/anti_aim/startup_initializers.hpp"
-#include "skeet/anti_aim/extra_settings.hpp"
 #include "skeet/esp/config.hpp"
 #include "skeet/esp/effects_config.hpp"
 #include "skeet/esp/other_config.hpp"
@@ -212,7 +211,6 @@ struct ConfigurationRuntimeOwner::Data {
     anti_aim::GlobalConfig anti_aim_global;
     anti_aim::FakeLagSettings fake_lag;
     anti_aim::OtherGlobalSettings anti_aim_other;
-    anti_aim::AntiAimExtraSettings anti_aim_extra;
     esp::PlayerEspSettings player_esp;
     esp::OtherEspSettings other_esp;
     esp::EffectsSettings effects;
@@ -275,7 +273,7 @@ struct ConfigurationRuntimeOwner::Data {
                               ping_spike,
                               anti_aim_global,
                               target_mask.enabled,
-                              anti_aim_extra, &restriction_tests},
+                              &restriction_tests},
           global_initializers{source.configuration(),
                               rage.global,
                               other_esp,
@@ -314,9 +312,6 @@ anti_aim::FakeLagSettings& ConfigurationRuntimeOwner::fake_lag_settings() noexce
 }
 anti_aim::OtherGlobalSettings& ConfigurationRuntimeOwner::anti_aim_other() noexcept {
     return data_->anti_aim_other;
-}
-anti_aim::AntiAimExtraSettings& ConfigurationRuntimeOwner::anti_aim_extra() noexcept {
-    return data_->anti_aim_extra;
 }
 esp::PlayerEspSettings& ConfigurationRuntimeOwner::player_esp_settings() noexcept {
     return data_->player_esp;
